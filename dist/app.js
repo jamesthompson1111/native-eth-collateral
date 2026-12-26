@@ -1,0 +1,43 @@
+'use strict';
+const N=window.Native,$=id=>document.getElementById(id),key='native-v1';
+const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(n/100);
+const ethFmt=n=>new Intl.NumberFormat('en-US',{maximumFractionDigits:6}).format(n/N.SCALE)+' ETH';
+const percent=n=>Number.isFinite(n)?(n*100).toFixed(1)+'%':'∞';
+const factor=n=>Number.isFinite(n)?n.toFixed(2)+'×':'∞';
+let s=N.initial(),vaultAction='deposit',repayId=null;
+try{const raw=localStorage.getItem(key);if(raw){const saved=JSON.parse(raw);if(saved.version===1){N.totals(saved);s=saved}}}catch{}
+function save(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
+function notice(text,error=false){$('notice').className='notice '+(error?'error':'success');$('notice').lastElementChild.textContent=text;}
+function update(command,success){try{s=N.apply(s,command);save();notice(success+' · simulation only');render();return true}catch(e){notice(e.message,true);return false}}
+function text(id,value){$(id).textContent=value}
+function stateRisk(t){return s.stale?['Oracle stale','warn']:t.liquidatable?['Liquidation risk','danger']:t.committed>t.cap?['Limit exceeded','warn']:['Within limit','']}
+function marketName(id){return N.MARKETS.find(m=>m.id===id).name}
+function el(tag,cls,txt){const a=document.createElement(tag);if(cls)a.className=cls;if(txt!==undefined)a.textContent=txt;return a}
+function button(label,fn,cls='outline'){const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b}
+function openReserve(market){$('marketSelect').value=market||'base';$('reserveAmount').value='';$('reserveDialog').showModal();renderNote()}
+function openRepay(p){repayId=p.id;text('repayNote',marketName(p.market)+' · active balance '+money(p.amount));$('repayAmount').max=(p.amount/100).toFixed(2);$('repayAmount').value=(p.amount/100).toFixed(2);$('repayDialog').showModal()}
+function renderNote(){const t=N.totals(s);text('reserveNote',s.stale?'Oracle stale: new credit is frozen.':'Remaining shared credit: '+money(t.available));$('reserveAmount').max=(t.available/100).toFixed(2)}
+function renderStress(){const pct=Number($('shock').value),t=N.stress(s,pct);text('shockLabel',(pct>0?'+':'')+pct+'%');text('stressPrice',money(t.price));text('stressLtv',percent(t.ltv));text('stressHealth',factor(t.health));const risk=t.liquidatable?'Active debt crosses the liquidation threshold.':t.committed>t.cap?'New credit and settlement would be blocked.':'Vault remains within the assumed credit limit.';text('stressStatus',risk);$('stressStatus').className='stress-status '+(t.liquidatable?'danger-text':t.committed>t.cap?'warning-text':'');}
+function render(){
+const t=N.totals(s);text('priceHero',money(s.price));text('oracleHero',s.stale?'Stale oracle':'Fresh oracle');$('oracleHero').className=s.stale?'warning-text':'';text('collateralValue',money(t.value));text('ethBalance',ethFmt(s.collateral)+' in unified vault');text('available',money(t.available));text('committed',money(t.committed));text('debtDetails',money(t.pending)+' pending');text('health',factor(t.health));text('healthText',t.liquidatable?'At or below threshold':'Active debt only');$('health').className='value '+(t.liquidatable?'danger-text':'');
+text('ltv',percent(t.ltv));text('capacity',money(t.cap)+' limit');$('fill').style.width=Math.min(100,t.ltv*100)+'%';$('fill').style.background=t.liquidatable?'var(--red)':t.committed>t.cap?'var(--amber)':'';const [label,cls]=stateRisk(t);text('riskBadge',label);$('riskBadge').className='chip '+cls;
+text('activeDebt',money(t.active));text('pendingDebt',money(t.pending));text('liqPrice',t.active?money(t.liquidationPrice):'—');
+text('vaultNote',vaultAction==='deposit'?'Adds simulated ETH to global collateral.':s.stale?'Withdrawals frozen while oracle is stale.':'Available to withdraw: '+ethFmt(t.withdrawable));
+text('vaultSubmit','Simulate '+vaultAction);$('vaultSubmit').disabled=vaultAction==='withdraw'&&(s.stale||!t.withdrawable);$('reserveOpen').disabled=s.stale||!t.available;
+const grid=$('marketGrid');grid.replaceChildren();for(const m of N.MARKETS){const p=s.positions.filter(p=>p.market===m.id),active=p.filter(x=>x.status==='active').reduce((a,x)=>a+x.amount,0),pending=p.filter(x=>x.status==='pending').reduce((a,x)=>a+x.amount,0);const card=el('article','market-card'),head=el('div','market-head');head.append(el('span','market-icon',m.symbol),el('b','',m.name));const btn=button('Reserve credit',()=>openReserve(m.id));btn.disabled=s.stale||!t.available;card.append(head,el('p','',m.detail),el('strong','',money(active+pending)),el('small','',money(pending)+' pending'),btn);grid.append(card)}
+const body=$('positions');body.replaceChildren();for(const p of s.positions.filter(p=>p.status==='active'||p.status==='pending')){const tr=el('tr'),status=el('td');status.append(el('span','pill '+(p.status==='pending'?'pending':''),p.status==='pending'?'Pending':'Active'));const actions=el('td');if(p.status==='active'){actions.append(button('Repay',()=>openRepay(p)))}else{const settle=button('Settle',()=>update({type:'settle',id:p.id},'Reservation settled'));settle.disabled=s.stale||t.committed>t.cap;actions.append(settle,button('Cancel',()=>update({type:'cancel',id:p.id},'Reservation cancelled')))}tr.append(el('td','',marketName(p.market)),status,el('td','',money(p.amount)),actions);body.append(tr)}
+if(!body.children.length){const tr=el('tr'),td=el('td','','No active obligations');td.colSpan=4;tr.append(td);body.append(tr)}
+$('priceInput').value=(s.price/100).toFixed(2);$('stale').checked=s.stale;renderStress();renderNote();
+const events=$('events');events.replaceChildren();for(const e of s.events.slice().reverse()){const row=el('div','event'),info=el('div');info.append(el('b','',e.kind),el('p','',e.detail));row.append(el('div','event-icon',({'Deposit':'+','Withdrawal':'−','Settlement':'✓','Reservation':'◇','Cancellation':'×','Repayment':'−','Price update':'≈','Oracle status':'◎'})[e.kind]||'·'),info,el('div','event-amt',e.unit==='USD'?money(e.amount):e.unit==='ETH'?ethFmt(e.amount):''));events.append(row)}
+}
+for(const b of document.querySelectorAll('#vaultTabs button'))b.addEventListener('click',()=>{vaultAction=b.dataset.action;for(const c of document.querySelectorAll('#vaultTabs button'))c.classList.toggle('selected',c===b);$('ethAmount').value='';render()});
+$('vaultForm').addEventListener('submit',e=>{e.preventDefault();if(update({type:vaultAction,amount:N.eth($('ethAmount').value)},vaultAction==='deposit'?'ETH deposited':'ETH withdrawn'))$('ethAmount').value=''});
+for(const m of N.MARKETS){const o=el('option','',m.name+' · '+m.detail);o.value=m.id;$('marketSelect').append(o)}
+$('reserveOpen').addEventListener('click',()=>openReserve());$('reserveForm').addEventListener('submit',e=>{e.preventDefault();if(update({type:'reserve',market:$('marketSelect').value,amount:N.usd($('reserveAmount').value)},'Shared capacity reserved'))$('reserveDialog').close();else{const msg=$('notice').lastElementChild.textContent;text('reserveNote',msg)}});
+$('repayForm').addEventListener('submit',e=>{e.preventDefault();if(update({type:'repay',id:repayId,amount:N.usd($('repayAmount').value)},'Obligation repaid'))$('repayDialog').close();else text('repayNote',$('notice').lastElementChild.textContent)});
+for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>$(b.dataset.close).close());
+$('priceForm').addEventListener('submit',e=>{e.preventDefault();update({type:'price',amount:N.usd($('priceInput').value)},'Reference price updated')});$('stale').addEventListener('change',e=>update({type:'stale',value:e.target.checked},'Oracle status updated'));$('shock').addEventListener('input',renderStress);$('applyShock').addEventListener('click',()=>update({type:'price',amount:N.stress(s,Number($('shock').value)).price},'Price shock applied'));
+$('reset').addEventListener('click',()=>{if(confirm('Reset all simulated positions and local activity?')){s=N.initial();save();render();notice('Demo reset to starting positions')}})
+$('export').addEventListener('click',()=>{const quote=x=>'"'+String(x??'').replaceAll('"','""')+'"';const lines=[['Event','Detail','Amount','Unit'],...s.events.map(e=>[e.kind,e.detail,e.amount===null?'':e.unit==='ETH'?e.amount/N.SCALE:e.amount/100,e.unit])];const url=URL.createObjectURL(new Blob([lines.map(a=>a.map(quote).join(',')).join('\n')],{type:'text/csv;charset=utf-8;'}));const a=el('a');a.href=url;a.download='native-demo-ledger.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+for(const a of document.querySelectorAll('nav a'))a.addEventListener('click',()=>{for(const b of document.querySelectorAll('nav a'))b.classList.toggle('active',b===a)});
+render();

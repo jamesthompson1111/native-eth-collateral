@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Native — ETH Collateral Hub</title><meta name="description" content="Simulated unified ETH collateral and credit reservation workspace"><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="shell">
+<aside>
+<a class="brand" href="#overview"><span class="brandmark">◆</span><span>NATIVE<span class="brand-sub">COLLATERAL</span></span></a>
+<div class="side-label">WORKSPACE</div>
+<nav aria-label="Main navigation">
+<a href="#overview" class="nav active"><span>◈</span> Overview</a>
+<a href="#markets" class="nav"><span>▦</span> Market allocations</a>
+<a href="#risk" class="nav"><span>◎</span> Risk lab</a>
+<a href="#ledger" class="nav"><span>☷</span> Activity ledger</a>
+</nav>
+<div class="sidebar-footer"><div class="mini-diamond">◇</div><div><b>Single vault</b><small>Unified collateral accounting</small></div></div>
+</aside>
+<main>
+<header><div class="crumb">Workspace <span>/</span> Vault 001</div><div class="header-right"><span class="mode"><i></i> Simulation only</span><button class="outline compact" id="reset">Reset demo</button></div></header>
+<section id="overview">
+<div class="heading"><div><div class="kicker">COLLATERAL COMMAND CENTER</div><h1>One vault. Multiple markets.</h1><p>Deposit ETH, reserve credit across markets, and manage global exposure from a single ledger.</p></div><div class="price-box"><div>REFERENCE PRICE · DEMO</div><strong id="priceHero">—</strong><small id="oracleHero">Fresh oracle</small></div></div>
+<div class="notice" id="notice" role="status"><span>ⓘ</span><span>Local simulation. No wallet connection, real assets, or on-chain transactions.</span></div>
+<div class="metrics">
+<div class="metric primary"><div class="metric-label">Total collateral</div><div class="value" id="collateralValue">—</div><div class="sub" id="ethBalance">—</div></div>
+<div class="metric"><div class="metric-label">Available credit</div><div class="value" id="available">—</div><div class="sub">Across all simulated markets</div></div>
+<div class="metric"><div class="metric-label">Committed exposure</div><div class="value" id="committed">—</div><div class="sub" id="debtDetails">—</div></div>
+<div class="metric"><div class="metric-label">Health factor</div><div class="value" id="health">—</div><div class="sub" id="healthText">Active debt only</div></div>
+</div>
+<div class="split">
+<article class="panel vault"><div class="panel-head"><div><h2>Vault utilization</h2><p>One global credit limit prevents double pledging.</p></div><span class="chip" id="riskBadge"></span></div><div class="util-head"><div><strong id="ltv">—</strong><small> Committed LTV</small></div><span id="capacity">—</span></div>
+<div class="meter"><div id="fill"></div><div class="threshold borrow"><span>40%</span></div><div class="threshold liquidation"><span>65%</span></div></div>
+<div class="meter-labels"><span>0%</span><span>100% of collateral value</span></div>
+<div class="legend"><span><i class="dot green"></i> Global credit ceiling 40%</span><span><i class="dot amber"></i> Active-debt liquidation threshold 65%</span></div>
+<div class="vault-facts"><div><span>Active debt</span><b id="activeDebt">—</b></div><div><span>Pending reservations</span><b id="pendingDebt">—</b></div><div><span>Indicative liquidation price</span><b id="liqPrice">—</b></div></div></article>
+<article class="panel action"><div class="panel-head"><div><h2>Manage vault</h2><p>Simulate collateral movements.</p></div></div><div class="segments" id="vaultTabs"><button class="selected" data-action="deposit">Deposit</button><button data-action="withdraw">Withdraw</button></div><form id="vaultForm"><label for="ethAmount">ETH amount</label><div class="input-wrap"><input id="ethAmount" type="number" inputmode="decimal" min="0.000001" step="0.000001" placeholder="0.00" required><span>ETH</span></div><div class="form-note" id="vaultNote"></div><button class="primary-btn" type="submit" id="vaultSubmit">Simulate deposit</button></form></article>
+</div>
+</section>
+<section id="markets"><div class="section-heading"><div><h2>Market allocations</h2><p>Reserve once, settle later, or cancel. Every reservation reduces shared capacity immediately.</p></div><button class="primary-btn small" id="reserveOpen">Reserve credit</button></div><div class="market-grid" id="marketGrid"></div>
+<article class="panel positions"><div class="panel-head"><div><h2>Credit obligations</h2><p>Active balances and outstanding reservations</p></div></div><div class="table-scroll"><table><thead><tr><th>Market</th><th>Type</th><th>Exposure</th><th>Actions</th></tr></thead><tbody id="positions"></tbody></table></div></article></section>
+<section id="risk"><div class="section-heading"><div><h2>Risk lab</h2><p>Stress the vault and verify the controls before building live integrations.</p></div></div><div class="split"><article class="panel"><div class="panel-head"><div><h2>Oracle controls</h2><p>Change the reference price or freeze the feed.</p></div></div><form id="priceForm"><label for="priceInput">Simulated ETH/USD</label><div class="input-wrap"><span>$</span><input id="priceInput" type="number" min="1" max="100000" step="0.01" required><button type="submit" class="inline-btn">Update</button></div></form><div class="toggle-row"><div><b>Oracle stale</b><p>Blocks new credit, settlement and withdrawals.</p></div><label class="switch"><input type="checkbox" id="stale"><span></span></label></div></article>
+<article class="panel"><div class="panel-head"><div><h2>Price shock</h2><p>Preview a change without applying it.</p></div><b id="shockLabel" class="shock-label">−30%</b></div><input id="shock" type="range" min="-90" max="50" value="-30" step="5"><div class="range-labels"><span>−90%</span><span>+50%</span></div><div class="stress-results"><div><span>ETH price</span><b id="stressPrice"></b></div><div><span>Committed LTV</span><b id="stressLtv"></b></div><div><span>Health factor</span><b id="stressHealth"></b></div></div><div class="stress-status" id="stressStatus"></div><button id="applyShock" class="outline full">Apply shock to demo price</button></article></div></section>
+<section id="ledger"><div class="section-heading"><div><h2>Activity ledger</h2><p>Local event history of simulated deposits, reservations, and settlements.</p></div><button class="outline compact" id="export">Export CSV</button></div><article class="panel ledger" id="events"></article></section>
+<footer>NATIVE · Proof-of-concept simulator <span>Mock prices and parameters · not a live lending protocol</span></footer>
+</main>
+</div>
+<dialog id="reserveDialog"><div class="dialog-head"><h2>Reserve unified credit</h2><button class="close" data-close="reserveDialog" aria-label="Close">×</button></div><p>Capacity is locked immediately; no actual credit is issued.</p><form id="reserveForm"><label for="marketSelect">Destination market</label><select id="marketSelect"></select><label for="reserveAmount">USD amount</label><div class="input-wrap"><span>$</span><input id="reserveAmount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div><p class="form-note" id="reserveNote"></p><button class="primary-btn" type="submit">Create reservation</button></form></dialog>
+<dialog id="repayDialog"><div class="dialog-head"><h2>Simulate repayment</h2><button class="close" data-close="repayDialog" aria-label="Close">×</button></div><p id="repayNote"></p><form id="repayForm"><label for="repayAmount">USD amount</label><div class="input-wrap"><span>$</span><input id="repayAmount" type="number" min="0.01" step="0.01" required></div><button class="primary-btn" type="submit">Reduce obligation</button></form></dialog>
+<script src="engine.js"></script><script src="app.js"></script>
+</body></html>

@@ -1,0 +1,6 @@
+{
+  "name": "native-eth-collateral",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {"test": "node --test tests/engine.test.cjs", "build": "node --test tests/engine.test.cjs"}
+}
