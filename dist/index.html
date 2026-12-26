@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pristine — ETH-backed credit</title><meta name="description" content="Pristine fixed-term ETH-backed lending and staking simulator"><link rel="stylesheet" href="style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pristine — ETH-backed credit</title><meta name="description" content="Pristine Ethereum mainnet-only native ETH-backed perpetual credit and staking simulator"><link rel="stylesheet" href="style.css"></head>
 <body>
 <div class="layout">
 <aside>
@@ -18,8 +18,8 @@
 <main>
 <header><div class="breadcrumb">Pristine / My vault</div><div class="headright"><span class="mode">● Simulation only</span><button class="ghost compact" id="reset">Reset demo</button></div></header>
 <section id="overview">
-<div class="hero"><div><div class="eyebrow">PERPETUAL ETH CREDIT</div><h1>Your ETH. Your terms.</h1><p>One ETH vault. Earn staking rewards while borrowing in multiple currencies. No mandatory payments. Five years of protection from lender enforcement, then callable credit.</p></div><div class="maturitybox"><label>Enforcement available from</label><strong id="maturity"></strong><small id="timeLeft"></small></div></div>
-<div class="notice" id="notice" role="status"><span>ⓘ</span><span>Simulation · no wallet, real staking, lending, or live Uniswap trades.</span></div>
+<div class="hero"><div><div class="eyebrow">ETHEREUM MAINNET · NATIVE ETH COLLATERAL</div><h1>Your money, your terms.</h1><p>Native ETH collateral only. Earn staking rewards while borrowing USDC, WBTC or eligible wrapped tokens on Ethereum. No mandatory payments. Five years of protection from lender enforcement, then callable credit.</p></div><div class="maturitybox"><label>Enforcement available from</label><strong id="maturity"></strong><small id="timeLeft"></small></div></div>
+<div class="notice" id="notice" role="status"><span>ⓘ</span><span>Simulation of an Ethereum mainnet-only protocol · no actual on-chain transactions.</span></div>
 <div class="metrics">
 <div class="metric mainmetric"><span>Locked ETH</span><strong id="ethBalance"></strong><small id="ethValue"></small></div>
 <div class="metric"><span>Debt at today's simulated time</span><strong id="debtValue"></strong><small>Indicative USD value, not an LTV limit</small></div>

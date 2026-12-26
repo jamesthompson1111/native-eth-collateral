@@ -2,7 +2,7 @@
 
 ## Scope
 
-Single-chain Ethereum-first testnet implementation. No mainnet deployment or real funds until contract compilation, adversarial testing, external audit, risk and legal review. No private keys in frontend, code, or environment files. The existing website remains a simulator.
+**Production target: Ethereum Mainnet only (chain ID 1), native ETH as the sole collateral.** No L2 deployments, cross-chain collateral, ERC-20 collateral, or liquid staking receipt-token collateral. USDC, WBTC, and an eligible Ethereum-mainnet wrapped SOL token are loan denominations only; exact token contracts and wrapper risks must be verified before enabling. Wallet and contract integrations must verify chain ID 1 in production and reject other networks. Use local forks and Ethereum testnet exclusively for development and acceptance testing. No production mainnet deployment or real funds until contract compilation, adversarial testing, external audit, risk and legal review. No private keys in frontend, code, or environment files. The existing website remains a simulator.
 
 ## Proposed contracts
 
@@ -33,4 +33,4 @@ Single-chain Ethereum-first testnet implementation. No mainnet deployment or rea
 
 ## Decisions reserved for approval
 
-Actual repayment fee and recipient/governance; permissible repayment routes and slippage; whether the shared enforcement lockout begins on creation or first accepted loan, whether future vaults use individual loan-specific protections, calendar convention; interest day-count and rounding; non-recourse versus any other recovery rights; how to settle contested or illiquid claims after lockout; token allowlisting and wrapper custody risks; deploy chain and finality; immutable/upgradeable contracts, emergency response and audit; native validator operator and reward-routing model, commissions, liquidity reserve policy, actual exit/activation mechanics and slashing allocation; trademark review before commercial rebrand.
+Actual repayment fee and recipient/governance; permissible repayment routes and slippage; whether the shared enforcement lockout begins on creation or first accepted loan, whether future vaults use individual loan-specific protections, calendar convention; interest day-count and rounding; non-recourse versus any other recovery rights; how to settle contested or illiquid claims after lockout; token allowlisting and wrapper custody risks; mainnet finality and verified mainnet token registry; immutable/upgradeable contracts, emergency response and audit; native validator operator and reward-routing model, commissions, liquidity reserve policy, actual exit/activation mechanics and slashing allocation; trademark review before commercial rebrand.

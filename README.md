@@ -4,6 +4,7 @@ Pristine is a browser-local, private demonstration of an ETH-backed, multi-curre
 
 ## Product rules
 
+- **Production network: Ethereum Mainnet only (chain ID 1). Collateral: native ETH only.** No alternative collateral, external-chain assets or L2 vaults; eligible Ethereum-native ERC-20 representations are loan currencies, never collateral. Deposits and repayments in the prototype are simulated. Testnets/local forks are for development and testing, not supported production markets.
 - Deposit native ETH into a single vault. A single vault has a five-calendar-year lender-enforcement lockout beginning at vault opening. This date is not a mandatory repayment date. Loans are perpetual until repaid, settled, or resolved as unrecovered. All loans use the same vault enforcement date; after it passes new offers are immediately callable if accepted. This shared-date choice is an illustrative continuation of the original vault design, not a separate five-year guarantee per loan.
 - Anyone can propose a loan in USDC, WBTC, or an eligible Ethereum-compatible wrapped SOL token. The borrower explicitly accepts each offer; no unsolicited transaction can impose debt. The illustrative asset balances and token identifiers are not real chain addresses.
 - There is no protocol-level origination LTV limit. Lenders assess outstanding senior claims, collateral value, remaining lockout, token price exposure and repayment risk before offering terms. Funding remains subject to actual lender willingness and available tokens in a real protocol.
