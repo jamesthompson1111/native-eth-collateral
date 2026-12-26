@@ -1,6 +1,10 @@
-# Native — ETH collateral protocol (simulation)
+# V — ETH collateral protocol (simulation)
 
 Private proof of concept for a single ETH vault that can reserve credit for multiple market adapters without double-pledging collateral. No wallet interaction, real transactions, chain integration, or actual lending. Prices, balances, and market names are hypothetical. Demo state is stored in the browser only.
+
+## Product direction
+
+V targets five-year ETH-backed, bullet-maturity loans with negotiated token-denominated rates, no interim payments or price-triggered liquidations, and creditor priority based on on-chain origination order. This future architecture is not implemented in the current simulator. The prototype and its risk-control tests still model the original shared credit-limit concept described below.
 
 ## Run
 
