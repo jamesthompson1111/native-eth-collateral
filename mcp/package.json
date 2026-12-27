@@ -1,0 +1,20 @@
+{
+  "name": "pristine-mcp",
+  "version": "0.1.0",
+  "description": "MCP server exposing the Pristine Cash protocol (Sepolia testnet) to AI agents over stdio.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "pristine-mcp": "src/server.js"
+  },
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.1",
+    "ethers": "^6.16.0"
+  }
+}

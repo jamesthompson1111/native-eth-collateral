@@ -1,0 +1,425 @@
+openapi: 3.0.3
+info:
+  title: Pristine Cash API
+  version: 0.1.0
+  description: |
+    REST API over the deployed Pristine Cash contracts on Sepolia
+    (chain 11155111). Reads live on-chain state and builds UNSIGNED
+    transactions for a wallet to sign. The API never custodies keys.
+
+    All on-chain amounts are decimal strings of base units; fields ending in
+    `Formatted` are human decimal renderings using the token's on-chain
+    decimals. Errors are `{ "error": "<message>" }`.
+servers:
+  - url: http://localhost:4020
+tags:
+  - name: protocol
+  - name: vaults
+  - name: transactions
+paths:
+  /health:
+    get:
+      tags: [protocol]
+      summary: Liveness check
+      operationId: health
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+  /protocol:
+    get:
+      tags: [protocol]
+      summary: Protocol-level info from the factory
+      operationId: protocolInfo
+      responses:
+        '200':
+          description: Protocol info
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtocolInfo' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults:
+    get:
+      tags: [vaults]
+      summary: List all vaults created by the factory
+      operationId: listVaults
+      responses:
+        '200':
+          description: Vault list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VaultSummary' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}:
+    get:
+      tags: [vaults]
+      summary: Full detail for one vault
+      operationId: vaultDetail
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+      responses:
+        '200':
+          description: Vault detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultDetail' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}/offers:
+    get:
+      tags: [vaults]
+      summary: List all offers on a vault (enumerated via OfferProposed logs + offers(i) reads)
+      operationId: listOffers
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+      responses:
+        '200':
+          description: Offer list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Offer' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}/loans:
+    get:
+      tags: [vaults]
+      summary: List all loans on a vault
+      operationId: listLoans
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+      responses:
+        '200':
+          description: Loan list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Loan' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}/loans/{loanId}:
+    get:
+      tags: [vaults]
+      summary: One loan by id
+      operationId: getLoan
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+        - name: loanId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Loan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Loan' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}/claims/{tokenId}:
+    get:
+      tags: [vaults]
+      summary: One claim NFT — owner, decoded on-chain metadata, and its loan record
+      operationId: getClaim
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Claim
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Claim' }
+        '400': { $ref: '#/components/responses/Error' }
+  /vaults/{address}/fees:
+    get:
+      tags: [vaults]
+      summary: Live fee stack, hard maximums, and fee recipient for a vault
+      operationId: getFees
+      parameters:
+        - $ref: '#/components/parameters/VaultAddress'
+      responses:
+        '200':
+          description: Fees
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeesResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+  /tx/propose-offer:
+    post:
+      tags: [transactions]
+      summary: Build an unsigned proposeOffer transaction
+      operationId: buildProposeOffer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, token, principal, rateBps, expiry]
+              properties:
+                vault: { $ref: '#/components/schemas/Address' }
+                token: { $ref: '#/components/schemas/Address' }
+                principal:
+                  type: string
+                  description: Decimal amount in whole tokens, e.g. "250.5". Converted with the token's on-chain decimals.
+                  example: "250.5"
+                rateBps: { type: integer, minimum: 0, maximum: 10000, example: 500 }
+                expiry:
+                  type: integer
+                  description: Offer expiry, unix seconds (must be in the future).
+                  example: 1800935901
+                execute: { $ref: '#/components/schemas/ExecuteFlag' }
+      responses:
+        '200': { $ref: '#/components/responses/TxPayload' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /tx/accept-offer:
+    post:
+      tags: [transactions]
+      summary: Build an unsigned acceptOffer transaction (borrower only on-chain)
+      operationId: buildAcceptOffer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, offerId]
+              properties:
+                vault: { $ref: '#/components/schemas/Address' }
+                offerId: { type: integer, minimum: 0 }
+                execute: { $ref: '#/components/schemas/ExecuteFlag' }
+      responses:
+        '200': { $ref: '#/components/responses/TxPayload' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /tx/repay-direct:
+    post:
+      tags: [transactions]
+      summary: Build an unsigned repayDirect transaction (borrower only on-chain)
+      operationId: buildRepayDirect
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, loanId, debtAmount]
+              properties:
+                vault: { $ref: '#/components/schemas/Address' }
+                loanId: { type: integer, minimum: 0 }
+                debtAmount:
+                  type: string
+                  description: Decimal amount in whole tokens, e.g. "10.5". Converted with the loan token's on-chain decimals.
+                  example: "10.5"
+                execute: { $ref: '#/components/schemas/ExecuteFlag' }
+      responses:
+        '200': { $ref: '#/components/responses/TxPayload' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /tx/transfer-claim:
+    post:
+      tags: [transactions]
+      summary: Build an unsigned claim transferFrom transaction (holder-to-holder; carries the transfer haircut warning). Refuses transfers to the vault address — that is a surrender.
+      operationId: buildTransferClaim
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, from, to, tokenId]
+              properties:
+                vault: { $ref: '#/components/schemas/Address' }
+                from: { $ref: '#/components/schemas/Address' }
+                to: { $ref: '#/components/schemas/Address' }
+                tokenId: { type: integer, minimum: 1 }
+                execute: { $ref: '#/components/schemas/ExecuteFlag' }
+      responses:
+        '200': { $ref: '#/components/responses/TxPayload' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /tx/surrender:
+    post:
+      tags: [transactions]
+      summary: Build an unsigned surrender — safeTransferFrom of the claim NFT to the vault, which runs the enforcement waterfall. The vault refuses receipt while its lockout is active; the payload still builds and the warnings say so.
+      operationId: buildSurrender
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, from, tokenId]
+              properties:
+                vault: { $ref: '#/components/schemas/Address' }
+                from: { $ref: '#/components/schemas/Address' }
+                tokenId: { type: integer, minimum: 1 }
+                amountDecimal:
+                  type: string
+                  description: Optional decimal amount in whole tokens. Omit or "0" for the full claim.
+                  example: "100.25"
+                maxEthInWei:
+                  type: string
+                  description: Optional cap, in wei, on the ETH the waterfall may spend.
+                  example: "1000000000000000000"
+                execute: { $ref: '#/components/schemas/ExecuteFlag' }
+      responses:
+        '200': { $ref: '#/components/responses/TxPayload' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    VaultAddress:
+      name: address
+      in: path
+      required: true
+      schema: { type: string, pattern: '^0x[0-9a-fA-F]{40}$' }
+      example: '0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0'
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+    TxPayload:
+      description: Unsigned transaction payload (or executed result in demo mode)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TxPayload' }
+  schemas:
+    Address:
+      type: string
+      pattern: '^0x[0-9a-fA-F]{40}$'
+      example: '0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0'
+    ExecuteFlag:
+      type: boolean
+      default: false
+      description: |
+        Demo execution only. Honored only when the server runs with
+        DEMO_EXECUTE=1 and DEMO_SIGNER_KEY_FILE set; otherwise the request
+        fails 403. When honored, the response adds executed, txHash, status.
+    ProtocolInfo:
+      type: object
+      properties:
+        chainId: { type: integer, example: 11155111 }
+        network: { type: string, example: sepolia }
+        factory: { $ref: '#/components/schemas/Address' }
+        feeRecipient: { $ref: '#/components/schemas/Address' }
+        swapAdapter: { $ref: '#/components/schemas/Address' }
+        vaultCount: { type: integer, example: 1 }
+    VaultSummary:
+      type: object
+      properties:
+        address: { $ref: '#/components/schemas/Address' }
+        borrower: { $ref: '#/components/schemas/Address' }
+    FeeStack:
+      type: object
+      properties:
+        originationBps: { type: integer }
+        servicingBps: { type: integer }
+        repaymentBps: { type: integer }
+        enforcementBps: { type: integer }
+        stakingSpreadBps: { type: integer }
+        transferBps: { type: integer }
+    VaultDetail:
+      type: object
+      properties:
+        address: { $ref: '#/components/schemas/Address' }
+        borrower: { $ref: '#/components/schemas/Address' }
+        admin: { $ref: '#/components/schemas/Address' }
+        feeRecipient: { $ref: '#/components/schemas/Address' }
+        swapAdapter: { $ref: '#/components/schemas/Address' }
+        stakingManager: { $ref: '#/components/schemas/Address' }
+        lockoutEnd: { type: integer, description: Unix seconds when the enforcement lockout ends. }
+        lockoutActive: { type: boolean }
+        epoch: { type: integer }
+        collateralEthWei: { type: string, description: Liquid ETH + staking-manager locked principal, in wei. }
+        liquidEthWei: { type: string }
+        stakedEthWei: { type: string }
+        loanCount: { type: integer }
+        fees: { $ref: '#/components/schemas/FeeStack' }
+        feeMaximums: { $ref: '#/components/schemas/FeeStack' }
+        wsolLoanCap: { type: string, description: wSOL loan cap in base units of the wSOL token. }
+        wsolToken: { $ref: '#/components/schemas/Address' }
+    FeesResponse:
+      type: object
+      properties:
+        address: { $ref: '#/components/schemas/Address' }
+        feeRecipient: { $ref: '#/components/schemas/Address' }
+        fees: { $ref: '#/components/schemas/FeeStack' }
+        feeMaximums: { $ref: '#/components/schemas/FeeStack' }
+    Offer:
+      type: object
+      properties:
+        offerId: { type: integer }
+        lender: { $ref: '#/components/schemas/Address' }
+        token: { $ref: '#/components/schemas/Address' }
+        tokenSymbol: { type: string, nullable: true }
+        principal: { type: string, description: Base units. }
+        principalFormatted: { type: string }
+        rateBps: { type: integer }
+        expiry: { type: integer }
+        epoch: { type: integer }
+        open: { type: boolean }
+    Loan:
+      type: object
+      properties:
+        loanId: { type: integer }
+        claimTokenId: { type: integer }
+        holder: { $ref: '#/components/schemas/Address', nullable: true }
+        lender: { $ref: '#/components/schemas/Address' }
+        token: { $ref: '#/components/schemas/Address' }
+        tokenSymbol: { type: string, nullable: true }
+        tokenDecimals: { type: integer }
+        principal: { type: string }
+        principalFormatted: { type: string }
+        accruedInterest: { type: string }
+        accruedInterestFormatted: { type: string }
+        debt: { type: string, description: Live debtOf() — principal + accrued interest. }
+        debtFormatted: { type: string }
+        servicingOwed: { type: string, description: Live servicingOwedOf() — owed by the borrower to the fee recipient, not part of the claim. }
+        servicingOwedFormatted: { type: string }
+        rateBps: { type: integer }
+        priority: { type: integer }
+        status: { type: string, enum: [Active, Repaid, ResolvedUnrecovered] }
+        shortfall: { type: string }
+        shortfallFormatted: { type: string }
+        fundedAt: { type: integer }
+    Claim:
+      type: object
+      properties:
+        tokenId: { type: integer }
+        loanId: { type: integer }
+        owner: { $ref: '#/components/schemas/Address' }
+        metadata:
+          type: object
+          nullable: true
+          description: Parsed JSON from the vault's on-chain tokenURI data URI.
+          additionalProperties: true
+        loan: { $ref: '#/components/schemas/Loan' }
+    TxPayload:
+      type: object
+      properties:
+        to: { $ref: '#/components/schemas/Address' }
+        data: { type: string, description: Hex-encoded calldata. }
+        value: { type: string, example: '0' }
+        chainId: { type: integer, example: 11155111 }
+        method: { type: string, example: 'proposeOffer(address,uint256,uint256,uint256)' }
+        description: { type: string }
+        warnings: { type: array, items: { type: string } }
+        executed: { type: boolean, description: Present only in demo execution mode. }
+        txHash: { type: string, description: Present only in demo execution mode. }
+        status: { type: integer, description: Present only in demo execution mode (1 = success). }

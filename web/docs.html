@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Developers — Pristine Cash</title>
+<meta name="description" content="Pristine Cash API and AI interface. Sepolia testnet.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="wordmark" href="index.html">Pristine <span>Cash</span></a>
+    <nav>
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#fees">Fees</a>
+      <a href="index.html#proof">Proof</a>
+      <a href="index.html#testnet">Testnet</a>
+      <a href="docs.html">Developers</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="page-head">
+    <h1>Developers</h1>
+    <p>Two ways in. Same protocol.</p>
+  </div>
+
+  <section id="api">
+    <h2>API</h2>
+    <p class="muted">A REST API reads live protocol state and builds unsigned transactions. It never holds keys — your wallet signs.</p>
+    <table>
+      <thead>
+        <tr><th scope="col">Method</th><th scope="col">Endpoint</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="method">GET</td><td><code>/protocol</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address/offers</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address/loans</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address/loans/:loanId</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address/claims/:tokenId</code></td></tr>
+        <tr><td class="method">GET</td><td><code>/vaults/:address/fees</code></td></tr>
+        <tr><td class="method">POST</td><td><code>/tx/propose-offer</code></td></tr>
+        <tr><td class="method">POST</td><td><code>/tx/accept-offer</code></td></tr>
+        <tr><td class="method">POST</td><td><code>/tx/repay-direct</code></td></tr>
+        <tr><td class="method">POST</td><td><code>/tx/transfer-claim</code></td></tr>
+        <tr><td class="method">POST</td><td><code>/tx/surrender</code></td></tr>
+      </tbody>
+    </table>
+
+<pre>curl $API/vaults</pre>
+
+<pre>curl -X POST $API/tx/propose-offer \
+  -H "Content-Type: application/json" \
+  -d '{
+    "vault": "0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0",
+    "token": "0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E",
+    "amount": "1000000000"
+  }'</pre>
+
+    <p class="note">Full OpenAPI spec and run instructions live in the repo under <code>api/</code>.</p>
+  </section>
+
+  <section id="ai">
+    <h2>AI interface</h2>
+    <p class="muted">An MCP server exposes the same protocol as tools, so an AI agent can read vaults and act without ever touching the contracts directly. In testnet demo mode it can execute with a testnet-only key; otherwise it returns unsigned transactions for a wallet to sign.</p>
+    <table>
+      <thead>
+        <tr><th scope="col">Tool</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>pristine_protocol_info</code></td></tr>
+        <tr><td><code>pristine_list_vaults</code></td></tr>
+        <tr><td><code>pristine_get_vault</code></td></tr>
+        <tr><td><code>pristine_list_offers</code></td></tr>
+        <tr><td><code>pristine_list_loans</code></td></tr>
+        <tr><td><code>pristine_get_loan</code></td></tr>
+        <tr><td><code>pristine_get_claim</code></td></tr>
+        <tr><td><code>pristine_get_fees</code></td></tr>
+        <tr><td><code>pristine_propose_offer</code></td></tr>
+        <tr><td><code>pristine_accept_offer</code></td></tr>
+        <tr><td><code>pristine_repay_direct</code></td></tr>
+        <tr><td><code>pristine_transfer_claim</code></td></tr>
+        <tr><td><code>pristine_surrender</code></td></tr>
+      </tbody>
+    </table>
+    <p class="note">Server and run instructions live in the repo under <code>mcp/</code>.</p>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <span>Pristine Cash — Sepolia testnet.</span>
+    <a href="index.html">Home</a>
+  </div>
+</footer>
+
+</body>
+</html>
