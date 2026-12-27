@@ -5,8 +5,11 @@ agent-wallet, wSOL-cap, fuzz and invariant suites — plus 8/8 mainnet fork
 tests against the canonical Uniswap contracts; see VERIFICATION.md),
 deploy-ready. **DEPLOYED TO SEPOLIA on 2026-12-27** (see the deployment record
 below): factory, mock swap adapter, three test tokens and the demo vault are
-live on chain 11155111, and a complete loan flow (offer → acceptance → claim
-NFT) was executed against the live deployment as a smoke test. No mainnet
+live on chain 11155111, a complete loan flow (offer → acceptance → claim
+NFT) was executed against the live deployment as a smoke test, and the FULL
+lifecycle — transfer haircut, repayment, post-lockout surrender waterfall,
+partial surrender, and terminal shortfall — was executed live on a dedicated
+short-lockout test vault (see the lifecycle section below). No mainnet
 anything exists. No real funds are involved anywhere.**
 
 ## Sepolia deployment record (2026-12-27)
@@ -45,10 +48,13 @@ approve (`0x4145dc2f66259a354507a3d04bbae93f37ba9308d93bf52ab857262a2fa51363`),
 Acceptance disbursed the full 1,000 tUSDC principal, collected the 5 tUSDC
 (0.5%) origination fee to the fee recipient, and minted claim NFT tokenId 1 to
 the lender. Read-back: `loanCount` = 1, `ownerOf(1)` = deployer,
-`debtOf(0)` = 1,000 tUSDC. NOT smoke-tested live: repayment, staking,
-surrender/waterfall enforcement (the demo vault carries the production
-five-year lockout, so enforcement is unreachable on it by design), and the
-Uniswap adapter (still undeployed — LP hold).
+`debtOf(0)` = 1,000 tUSDC. At the time of this first deployment record, NOT
+smoke-tested live: repayment, staking, surrender/waterfall enforcement (the
+demo vault carries the production five-year lockout, so enforcement is
+unreachable on it by design), and the Uniswap adapter (still undeployed —
+LP hold). Repayment and the full surrender/waterfall path were subsequently
+exercised live on a dedicated short-lockout test vault — see the next
+section.
 
 **Environment note — this Sepolia's gas accounting is NOT mainnet-shaped.**
 Contract creation executed through this environment's Sepolia RPC burns
@@ -68,6 +74,107 @@ it is not part of the protocol deployment.
 Etherscan API key (none available); the keyless Blockscout Sepolia endpoint
 was unreachable from the build VM. Contract sources remain fully available in
 this repo.
+
+## Short-lockout test vault — full lifecycle exercised live (2026-12-27)
+
+The demo vault's five-year lockout makes its enforcement path unreachable by
+design, so a second vault was created through the SAME factory with a
+900-second lockout — the lockout is a `createVault` parameter, so **no
+contract code was changed or redeployed**, and the demo vault is untouched
+(factory `vaultCount` is now 2; the demo vault's `lockoutEnd` and `loanCount`
+read back unchanged). Test vault: `0xEc51C4001d05BC9BACE02aC7cF78e9590a0B92D9`,
+created in tx `0x8e2bdba30208166bd90b821fd163e7ebdc72efcea7cda145f82ceab3086bdb61`
+(`createVault(deployer, 900, 300, 7 days)`; `lockoutEnd` = 1798343940).
+Actors: borrower = deployer; lender A `0x63676C677578FFD9fEe983eCba0C5F864F59bd38`;
+lender B `0x90eaa6F05372D4dcDe6E935171E5f14F1Ea01822`; holder C
+`0x800f782561d8b28CBCC1742C690334A9410953c4` — all fresh testnet-only wallets;
+the factory's fee recipient is the deployer. Amounts are smaller than a
+full-size run because the deployer's Sepolia balance after setup was
+~0.49 ETH: the collateral deposit was 0.42 ETH (≈837 tUSDC of mock-adapter
+capacity at the 5e26 rate). One setup attempt with an oversized 2.5 ETH
+deposit failed `insufficient funds` before any state change and was rerun at
+the corrected size; every step below then landed as recorded.
+
+1. **Two loans, senior then junior.** Borrower deposited 0.42 ETH
+   (`0xb76002b3ea0e95fea8ab24f8e5144b902679c86559dccf2e09d8b6a734e89170`).
+   Loan 0: A, 250 tUSDC @ 2000 bps, priority 1 (propose
+   `0x848106b28d578b2c59d08a6d1337edd31fd5a560b848ebfdb757b44418b36d18`,
+   accept `0x3c2e4c58a2b64375939749f65f72e053403d9931e425ee4584a5d4b3fdff3c0f`).
+   Loan 1: B, 200 tUSDC @ 2500 bps, priority 2 (propose
+   `0x6f66e84fb373594d980cab5dac522a0798821ec1df278842b135b2c0093ff0f7`,
+   accept `0xbbe3181bc69c9157920e083cf6b120e191a6c15f1382843c609b501e95908405`).
+2. **Pre-lockout refusal holds on this vault (step f).** Before expiry, B's
+   surrender via `safeTransferFrom` reverted on-chain with
+   `vault: lockout active - surrender refused`
+   (tx `0x93e750bb352e2e5534d6402d12ed75c3e6faa8dc9db76aa3ceb42ee64478e222`),
+   and a plain `transferFrom` of the claim to the vault reverted with
+   `vault: surrender via safeTransferFrom only`
+   (tx `0xe3f8b6632888bbad2dd9dadf66100d4e8f54ea91ed25e223ccb6f023aded5c91`).
+   The claim stayed with B throughout.
+3. **Holder-to-holder transfer haircut (step b).** A transferred claim
+   tokenId 1 to C (`0x581e63a3aa9bc7c34c5cde4f4e12ebaaadb35ac7a3cd26a51e9fe663df56b704`).
+   The claim's principal shrank by exactly 1,250,001 units — the 0.5% ceil of
+   the outstanding balance (principal + accrued interest + servicing) — and
+   the slice was minted to the fee recipient as fee claim loan 2 at the SAME
+   priority rank 1 (`TransferHaircut(0, 2, 1250001)` in the receipt). C became
+   the claim's holder and payee.
+4. **Partial repayment, interest-first (step c).** `repayDirect(loan 0,
+   50 tUSDC)` (`0x08a70323a63c75e53f65aebce8521ab45abd8af0cb0bc2c2419ca6cb8bb51d9d`):
+   the payment zeroed the claim's accrued interest first (153 units at
+   execution) and cut principal by the remaining 49,999,847; the full
+   50 tUSDC went to C, the CURRENT holder, not the original lender; the
+   receipt's `DirectRepayment` fee field is 125,003 units = the 0.25%
+   repayment fee (125,000) plus 3 units of accrued servicing collected to the
+   fee recipient in the same transaction.
+5. **Third loan.** Loan 3: A, 125 tUSDC @ 2000 bps, priority 3 (propose
+   `0x5ade550c6d0a7818a4e80e148abe3098c4342db8215fa1ff541a3a6319cc7bbc`,
+   accept `0x994d7f69ef6eacd805c16c6fe46af372e92b9689d15b7098091d43e2e7aea838`).
+6. **Post-lockout junior surrender — the waterfall (step d).** After the
+   900 s lockout expired, B surrendered the JUNIOR claim (loan 1, tokenId 2)
+   in full (`0xc2fd2da73d6b54b9f331b0bb35f2f3280da332ce0577b71c0834dbf83816d38a`).
+   In one transaction the waterfall paid: the senior claim loan 0 IN FULL to
+   its holder C (198,750,954 units including interest accrued to execution),
+   the rank-1 fee slice loan 2 in full to the fee recipient, then B's own
+   surrendered claim in full. Enforcement fees totaling 2,000,012 units
+   (0.5% of each recovery) were pulled from B ON TOP — the fee recipient's
+   balance delta matched fee-slice payment + fees exactly (3,250,019 units),
+   and B netted its full claim minus those fees. The surrendered tokenId 2
+   was burned (`ownerOf` now reverts). Loan 3, junior to the caller, was
+   untouched (still Active; lender A's balance delta in the transaction was
+   exactly 0).
+7. **Partial surrender (step d, second half).** A surrendered 50 tUSDC of
+   loan 3 with the amount carried in the transfer's data field
+   (`0x0befdb757f5015d91f79d33649f7b8254ef9cc425b832b3732a642f258b51401`):
+   A received exactly 49,750,000 units (50 tUSDC minus the 250,000-unit
+   enforcement fee), the claim NFT was RETURNED to A, loan 3's priority is
+   unchanged at 3, and the claim remains Active with ~75 tUSDC outstanding.
+8. **Shortfall (step e).** Loan 4: B, 568,727,441 units @ 2000 bps, priority 4
+   (propose `0x714d0b626b168de47a606a03394cacf654111f4c0705ba8f749627eb10acc1ed`,
+   accept `0xe1f90dbd8099c280ed6d40fd70e55ddaa2e7c6c9bac37d50eb0e1fbc4cf413d7`).
+   Loan 5: A, 250 tUSDC @ 2000 bps, priority 5 (propose
+   `0xeb9030a6088480f27b14a1db9af430b742ba753606a2645cc49ea5e84ce4b412`,
+   accept `0xdff7d361c631a745f46b0446738759acf795ccfb04b262ed9594f8201796e128`).
+   The surrender plan (senior loan 3: 75,000,534 + loan 4: 568,727,528 =
+   643,728,062 units) exceeded the vault's collateral capacity (387,485,472
+   units at the mock rate). B surrendered loan 4
+   (`0x33254871147c84c7fc1d90c91a8d0cc66a8b9d93d522b4e5412f72cb565d9601`):
+   senior loan 3 was paid in full to A first; loan 4 recovered what remained
+   and its unpaid remainder of **256,242,639 units was recorded as a
+   shortfall** (`ShortfallRecorded(4, 256242639)`; loan 4 status
+   `ResolvedUnrecovered`; its token burned); loan 5, junior to the caller,
+   received nothing and was NOT written off — it remains Active at the full
+   250 tUSDC with its priority intact against any future collateral, per
+   judgment call 5 below. The vault's liquid ETH ended at exactly 0.
+
+End state of the test vault: loans 0, 1, 2, 3 `Repaid`; loan 4
+`ResolvedUnrecovered` (shortfall 256,242,639 units); loan 5 `Active`
+(250 tUSDC). Small residual servicing ledgers (11, 12, 1, 8 and 2 units on
+loans 0–4) remain as the borrower's obligation to the fee recipient, to be
+collected at the borrower's next withdrawal/renewal, per judgment call 9.
+Deployer balance after the whole run: 0.070510498191171843 ETH. Still NOT
+exercised live anywhere: staking flows and the pending-call path (they need
+staked collateral), `repayCollateral`, and renewal — the offline suites cover
+them; live Sepolia runs have not.
 
 ## What is real (implemented in Solidity, exercised by tests)
 
@@ -373,3 +480,71 @@ direction; this file is the record of that change.
    the risk control.
 7. Only then: a mainnet decision, made by a human, with real funds — out of
    scope for this build.
+
+## Front ends — landing page, API, AI interface (added 2026-12-27)
+
+Three pieces were built against the live Sepolia deployment above. All three
+are in this repo; none of them custodies keys, and none touches mainnet.
+
+- **Landing page — `web/`** (plain static HTML/CSS, no JavaScript, no build
+  step). Live at **https://pristine-cash.vercel.app** (Vercel project
+  `pristine-cash`, `prj_T9ob75pQsmPZ24ecHQbHqlcgZ9dN`, Jim's personal team;
+  production deployment `dpl_HnbQekyD2QochswbtrHsGcFoYbs9`). Pages:
+  `index.html` (what it is, how it works, the locked fee table, the proof
+  stack with the Halmos timeouts stated, the Sepolia addresses labeled
+  TESTNET) and `docs.html` (API + MCP overview). **Remaining step:**
+  pristine.cash still resolves nowhere — pointing the Porkbun DNS at this
+  Vercel project is deliberately not done yet (owner's word).
+- **REST API — `api/`** (Node, ethers v6; run: `cd api && npm install &&
+  npm start`; env `RPC_URL`, `FACTORY_ADDRESS`, `PORT`). Read endpoints
+  (`/protocol`, `/vaults`, `/vaults/:address`, `…/offers`, `…/loans`,
+  `…/loans/:loanId`, `…/claims/:tokenId`, `…/fees`) read live Sepolia state;
+  transaction endpoints (`POST /tx/propose-offer`, `…/accept-offer`,
+  `…/repay-direct`, `…/transfer-claim`, `…/surrender`) return UNSIGNED
+  payloads for a wallet to sign. An optional demo-execution mode
+  (`DEMO_EXECUTE=1` + `DEMO_SIGNER_KEY_FILE`, off by default, testnet key
+  only) can sign and send; with it off, `execute: true` is refused with a
+  403. OpenAPI spec: `api/openapi.yaml`; curl examples: `api/README.md`.
+  Verified 2026-12-27 against the live deployment: protocol/vault/loan/
+  claim reads match the deployment record (loan 0: 1,000 tUSDC principal,
+  deployer holds claim #1); all five builders' payloads decode to the exact
+  contract calls; demo gating verified (403 when off). **The API is not
+  deployed anywhere yet — it runs locally.** Note the default public RPC
+  (sepolia.drpc.org) rejects large JSON-RPC batches and wide `eth_getLogs`
+  ranges; `api/src/chain.js` disables batching and halves log ranges
+  adaptively.
+- **AI interface (MCP) — `mcp/`** (Node, `@modelcontextprotocol/sdk`, stdio;
+  run: `cd mcp && npm install && npm start`). Thirteen tools —
+  `pristine_protocol_info`, `pristine_list_vaults`, `pristine_get_vault`,
+  `pristine_list_offers`, `pristine_list_loans`, `pristine_get_loan`,
+  `pristine_get_claim`, `pristine_get_fees`, and action tools
+  `pristine_propose_offer`, `pristine_accept_offer`, `pristine_repay_direct`,
+  `pristine_transfer_claim`, `pristine_surrender` — all chain logic imported
+  from `api/src/chain.js`. Action tools return unsigned payloads by default;
+  with demo mode on (`DEMO_EXECUTE=1` + `DEMO_SIGNER_KEY_FILE`) they can
+  execute with a testnet-only key. Verified end-to-end 2026-12-27 with a
+  test MCP client: 13 tools listed, reads match chain state, and one live
+  demo write — `pristine_propose_offer` (10 tUSDC @ 500 bps on the demo
+  vault) executed in tx
+  `0xed5fd8c21b10454daa96d2fb34812f7edafd4acb306332cb4fd4f3a0c448f6df`,
+  creating offerId 1, confirmed open by a follow-up read.
+
+Two facts these builds surfaced, recorded plainly:
+
+- **The factory now has a second vault** —
+  `0xEc51C4001d05BC9BACE02aC7cF78e9590a0B92D9`, borrower = deployer,
+  `lockoutDuration` = 900 seconds. It is the short-lockout enforcement-test
+  vault created by the parallel testing work, not part of the deployment
+  record above; `vaultCount` on the factory therefore reads 2, and the API
+  and MCP enumerate both vaults correctly.
+- **The Sepolia deployment predates the locked fee policy.** The contracts
+  deployed above carry the earlier fee generation (live reads: origination
+  50, servicing **25**, repayment **25**, enforcement 50, staking spread
+  1000, transfer 50 bps; on-chain maximums 500/500/500/1000/5000/1000). The
+  current source in this repo carries the owner's locked policy — all fees
+  0.5% (50 bps), staking spread 10% (1000 bps), with the maximums equal to
+  those values so the dials only turn down. The API and MCP report live
+  on-chain values, so they show the deployed generation's numbers; the
+  landing page's fee table shows the locked policy and its testnet section
+  discloses this difference. The locked policy governs every future
+  deployment; nothing already deployed was altered.
