@@ -118,6 +118,34 @@ function requireArg(args, field, toolName) {
 }
 
 // ---------------------------------------------------------------------------
+// Profile service (lazy — the OFF-CHAIN borrower profile layer lives in the
+// sibling API build at ../../api/src/profiles.js and shares its JSON store
+// with the REST API). MCP gets NO Instagram session auth: profile writes
+// here stay wallet-signature based, exactly like the chain tools.
+// ---------------------------------------------------------------------------
+
+let profilesPromise = null;
+
+function getProfiles() {
+  if (!profilesPromise) {
+    profilesPromise = (async () => {
+      let mod;
+      try {
+        mod = await import("../../api/src/profiles.js");
+      } catch (err) {
+        throw new Error(
+          "The Pristine profile module at ../api/src/profiles.js could not be loaded " +
+            `(${firstLine(err)}). It is provided by the sibling API build.`
+        );
+      }
+      const client = await getClient();
+      return mod.createProfileService({ repFetcher: (address) => client.getBorrowerRep(address) });
+    })();
+  }
+  return profilesPromise;
+}
+
+// ---------------------------------------------------------------------------
 // Demo-mode execution (testnet only). The demo key is read from file at
 // runtime, used to construct an ethers Wallet, and never printed or returned.
 // ---------------------------------------------------------------------------
@@ -479,6 +507,74 @@ const TOOLS = [
           }),
         "the claim's current holder (the `from` wallet) — and only after the vault's lockout has ended"
       ),
+  },
+  {
+    name: "pristine_get_profile",
+    description:
+      "Borrower profile for a wallet address: the ON-CHAIN reputation counters (loansTaken, loansFullyRepaid, loansShorted, totalRepaid, totalShortfall) aggregated across the borrower's vaults, plus the OFF-CHAIN socials block — optional social links the borrower attached (e.g. Instagram, with status \"claimed\" or \"verified\" and its IG user id once known). Reputation is public and on-chain; socials are opt-in and removable at any time. Note: the deployed Sepolia vaults predate the reputation counters, so for existing borrowers reputationAvailable reads false until the next deployment.",
+    inputSchema: {
+      type: "object",
+      properties: { address: { ...ADDR, description: "The wallet address whose profile to read." } },
+      required: ["address"],
+      additionalProperties: false,
+    },
+    handler: async (a) =>
+      ok(await (await getProfiles()).getProfile(requireArg(a, "address", "pristine_get_profile"))),
+  },
+  {
+    name: "pristine_link_instagram",
+    description:
+      "Link an Instagram handle to a wallet's borrower profile (OFF-CHAIN, optional, removable — the contracts are untouched). Without `signature`, this returns the exact canonical message the wallet must sign with personal_sign; nothing is stored. With `signature` over that message, the link is stored at status \"claimed\": the signature proves the WALLET claims the handle, not that it controls the Instagram account (account control is the separate bio-code \"verified\" flow in the REST API). This tool never signs anything and never holds a key.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { ...ADDR, description: "The wallet address that owns the profile — this wallet must sign." },
+        handle: { type: "string", description: "The Instagram handle, with or without a leading @." },
+        signature: { type: "string", description: "Optional. The wallet's EIP-191 personal_sign signature (0x-prefixed, 65 bytes) over the canonical link message returned by this tool when called without a signature. When provided, the link is stored." },
+      },
+      required: ["address", "handle"],
+      additionalProperties: false,
+    },
+    handler: async (a) => {
+      const svc = await getProfiles();
+      const address = requireArg(a, "address", "pristine_link_instagram");
+      const handle = requireArg(a, "handle", "pristine_link_instagram");
+      if (!a.signature) {
+        return ok({
+          mode: "unsigned",
+          note: "Sign this exact message with the profile wallet (personal_sign), then call pristine_link_instagram again with the signature — or POST it to the REST API at /profile/<address>/instagram/link. Nothing was stored.",
+          payload: { address, handle, message: svc.linkMessage(address, handle) },
+        });
+      }
+      return ok(await svc.linkInstagram(address, { handle, signature: a.signature }));
+    },
+  },
+  {
+    name: "pristine_unlink_instagram",
+    description:
+      "Remove the Instagram link from a wallet's borrower profile (OFF-CHAIN). Without `signature`, returns the exact canonical unlink message the wallet must sign with personal_sign; nothing changes. With `signature` over that message, the link is removed. This tool never signs anything and never holds a key.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { ...ADDR, description: "The wallet address that owns the profile — this wallet must sign." },
+        signature: { type: "string", description: "Optional. The wallet's EIP-191 personal_sign signature (0x-prefixed, 65 bytes) over the canonical unlink message returned by this tool when called without a signature. When provided, the link is removed." },
+      },
+      required: ["address"],
+      additionalProperties: false,
+    },
+    handler: async (a) => {
+      const svc = await getProfiles();
+      const address = requireArg(a, "address", "pristine_unlink_instagram");
+      if (!a.signature) {
+        return ok({
+          mode: "unsigned",
+          note: "Sign this exact message with the profile wallet (personal_sign), then call pristine_unlink_instagram again with the signature — or DELETE it via the REST API at /profile/<address>/instagram. Nothing was changed.",
+          payload: { address, message: svc.unlinkMessage(address) },
+        });
+      }
+      svc.assertSigned(address, "unlink", a.signature);
+      return ok(svc.unlinkInstagram(address));
+    },
   },
 ];
 

@@ -10,12 +10,28 @@ info:
     All on-chain amounts are decimal strings of base units; fields ending in
     `Formatted` are human decimal renderings using the token's on-chain
     decimals. Errors are `{ "error": "<message>" }`.
+
+    Borrower profiles (the /profile paths) are an OFF-CHAIN layer beside the
+    on-chain reputation counters: optional social links (Instagram first),
+    stored per wallet, removable at any time. Status "claimed" means the
+    wallet signed the link message; "verified" additionally requires the
+    bio-code check, which needs a bio checker configured on the server —
+    the default is unavailable and verification then honestly reports so.
+
+    SECURITY NOTE — Instagram sessions (the /auth paths) can read the
+    profile and manage the profile/socials ONLY. A session can NEVER
+    authorize a value-moving action: every /tx/* endpoint returns an
+    UNSIGNED payload that a wallet must sign, and session tokens are not
+    accepted there. Without IG_APP_ID / IG_APP_SECRET / IG_REDIRECT_URI /
+    API_SESSION_SECRET configured, the /auth/* endpoints return 503.
 servers:
   - url: http://localhost:4020
 tags:
   - name: protocol
   - name: vaults
   - name: transactions
+  - name: profiles
+  - name: auth
 paths:
   /health:
     get:
@@ -277,7 +293,197 @@ paths:
         '200': { $ref: '#/components/responses/TxPayload' }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /profile/{address}:
+    get:
+      tags: [profiles]
+      summary: Borrower profile — on-chain reputation counters aggregated across the borrower's vaults, plus the off-chain socials block
+      operationId: getProfile
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Address' }
+      responses:
+        '200':
+          description: Profile (reputation + socials)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/Error' }
+  /profile/{address}/instagram/link:
+    post:
+      tags: [profiles]
+      summary: Link an Instagram handle to the wallet's profile (status "claimed"). The wallet signs the canonical link message (EIP-191 personal_sign).
+      operationId: linkInstagram
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Address' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, signature]
+              properties:
+                handle: { type: string, description: Instagram handle, with or without a leading @ }
+                signature: { type: string, description: personal_sign signature (0x-prefixed, 65 bytes) over the canonical link message }
+      responses:
+        '200':
+          description: The stored profile record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProfileRecord' }
+        '400': { $ref: '#/components/responses/Error' }
+  /profile/{address}/instagram/challenge:
+    post:
+      tags: [profiles]
+      summary: Issue a bio code for the "verified" tier (30-minute expiry). Authorized by a wallet signature over the canonical challenge message, or by an Instagram session for this address.
+      operationId: instagramChallenge
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Address' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signature: { type: string, description: personal_sign signature over the canonical challenge message (not needed when a session token is sent) }
+      responses:
+        '200':
+          description: The bio code and its expiry
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, example: pristine-A3K9QX }
+                  expiresAt: { type: string, format: date-time }
+                  instructions: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /profile/{address}/instagram/verify:
+    post:
+      tags: [profiles]
+      summary: Run the bio checker against the outstanding challenge. With no checker configured, returns verification "unavailable" and the link stays "claimed" — verified is never faked.
+      operationId: instagramVerify
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Address' }
+      responses:
+        '200':
+          description: The profile record, plus a verification outcome field
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProfileRecord' }
+        '400': { $ref: '#/components/responses/Error' }
+  /profile/{address}/instagram:
+    delete:
+      tags: [profiles]
+      summary: Remove the Instagram link. Authorized by a wallet signature over the canonical unlink message, or by an Instagram session for this address.
+      operationId: unlinkInstagram
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Address' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signature: { type: string, description: personal_sign signature over the canonical unlink message (not needed when a session token is sent) }
+      responses:
+        '200':
+          description: The profile record after removal, with a removed flag
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProfileRecord' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /auth/instagram:
+    get:
+      tags: [auth]
+      summary: Begin Instagram sign-in — 302 redirect to Instagram's OAuth authorize URL. 503 when Instagram sign-in is not configured.
+      operationId: instagramSignIn
+      responses:
+        '302':
+          description: Redirect to Instagram OAuth
+          headers:
+            Location: { schema: { type: string } }
+        '503': { $ref: '#/components/responses/Error' }
+  /auth/instagram/callback:
+    get:
+      tags: [auth]
+      summary: OAuth callback — exchanges the code, resolves the linked wallet profile, and issues a session JWT (7-day expiry). Returns 404 no_linked_wallet (with the IG user id and username) when the IG account is linked to no wallet.
+      operationId: instagramCallback
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Session issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  tokenType: { type: string, example: Bearer }
+                  expiresAt: { type: string, format: date-time }
+                  address: { $ref: '#/components/schemas/Address' }
+                  username: { type: string, nullable: true }
+                  profile: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: The session's wallet address and full profile. Sessions can read/manage profile+socials only — never value-moving actions.
+      operationId: authMe
+      security:
+        - instagramSession: []
+      responses:
+        '200':
+          description: Session identity + profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  address: { $ref: '#/components/schemas/Address' }
+                  username: { type: string, nullable: true }
+                  profile: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
+  securitySchemes:
+    instagramSession:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Session JWT issued by /auth/instagram/callback (HS256, API_SESSION_SECRET, 7-day expiry). Scope is profile/socials only — never accepted by /tx/* endpoints.
   parameters:
     VaultAddress:
       name: address
@@ -300,6 +506,61 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/TxPayload' }
   schemas:
+    InstagramLink:
+      type: object
+      nullable: true
+      description: A linked Instagram account, or null when none is linked.
+      properties:
+        handle: { type: string, example: someborrower }
+        igUserId:
+          type: string
+          nullable: true
+          description: Immutable Instagram user id; null until known (bound at verify time or at Instagram sign-in).
+        status:
+          type: string
+          enum: [claimed, verified]
+          description: claimed = the wallet signed the link message; verified = IG account control also proven via the bio-code check.
+        linkedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Socials:
+      type: object
+      properties:
+        instagram: { $ref: '#/components/schemas/InstagramLink' }
+    Reputation:
+      type: object
+      nullable: true
+      description: On-chain reputation counters, or null when unavailable (e.g. the deployed Sepolia vaults predate the counters).
+      properties:
+        loansTaken: { type: integer }
+        loansFullyRepaid: { type: integer }
+        loansShorted: { type: integer }
+        totalRepaid: { type: string, description: Base-unit integer string (raw loan-token unit sum, as the contracts track it) }
+        totalShortfall: { type: string, description: Base-unit integer string }
+    ProfileRecord:
+      type: object
+      description: The stored off-chain profile record.
+      properties:
+        address: { $ref: '#/components/schemas/Address' }
+        socials: { $ref: '#/components/schemas/Socials' }
+        updatedAt: { type: string, format: date-time, nullable: true }
+    Profile:
+      type: object
+      description: GET /profile response — on-chain reputation beside the off-chain socials.
+      properties:
+        address: { $ref: '#/components/schemas/Address' }
+        network: { type: string, example: sepolia }
+        reputation: { $ref: '#/components/schemas/Reputation' }
+        reputationAvailable: { type: boolean }
+        reputationNote: { type: string, description: Present when reputation is null, explaining why }
+        vaults:
+          type: array
+          items:
+            type: object
+            properties:
+              address: { $ref: '#/components/schemas/Address' }
+              reputation: { $ref: '#/components/schemas/Reputation' }
+        socials: { $ref: '#/components/schemas/Socials' }
+        updatedAt: { type: string, format: date-time, nullable: true }
     Address:
       type: string
       pattern: '^0x[0-9a-fA-F]{40}$'

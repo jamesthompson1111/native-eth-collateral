@@ -336,6 +336,75 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     return { tokenId: tid, loanId: tid - 1, owner, metadata, loan };
   }
 
+  // ---- borrower reputation (profile layer reads) ---------------------------
+  // The current PristineVault source exposes public reputation counters —
+  // the protocol's underwriting layer. They are read with a minimal ABI
+  // fragment because api/src/abi.js tracks the DEPLOYED Sepolia generation,
+  // which predates the counters: on those vaults the calls revert and the
+  // reputation is reported as unavailable rather than faked.
+
+  const REP_COUNTERS_ABI = [
+    "function loansTaken() view returns (uint256)",
+    "function loansFullyRepaid() view returns (uint256)",
+    "function loansShorted() view returns (uint256)",
+    "function totalRepaid() view returns (uint256)",
+    "function totalShortfall() view returns (uint256)",
+  ];
+
+  async function getBorrowerRep(address) {
+    const addr = requireAddress(address, "address");
+    const mine = (await listVaults()).filter((v) => ethers.getAddress(v.borrower) === addr);
+    const perVault = [];
+    let totals = null;
+    for (const v of mine) {
+      const c = new ethers.Contract(v.address, REP_COUNTERS_ABI, provider);
+      try {
+        const [taken, fullyRepaid, shorted, repaid, shortfall] = await Promise.all([
+          c.loansTaken(), c.loansFullyRepaid(), c.loansShorted(), c.totalRepaid(), c.totalShortfall(),
+        ]);
+        const rep = {
+          loansTaken: Number(taken),
+          loansFullyRepaid: Number(fullyRepaid),
+          loansShorted: Number(shorted),
+          totalRepaid: repaid.toString(),
+          totalShortfall: shortfall.toString(),
+        };
+        perVault.push({ address: v.address, reputation: rep });
+        if (!totals) {
+          totals = { loansTaken: 0, loansFullyRepaid: 0, loansShorted: 0, totalRepaid: 0n, totalShortfall: 0n };
+        }
+        totals.loansTaken += rep.loansTaken;
+        totals.loansFullyRepaid += rep.loansFullyRepaid;
+        totals.loansShorted += rep.loansShorted;
+        totals.totalRepaid += BigInt(rep.totalRepaid);
+        totals.totalShortfall += BigInt(rep.totalShortfall);
+      } catch {
+        perVault.push({ address: v.address, reputation: null });
+      }
+    }
+    const out = {
+      reputation: totals
+        ? {
+            loansTaken: totals.loansTaken,
+            loansFullyRepaid: totals.loansFullyRepaid,
+            loansShorted: totals.loansShorted,
+            totalRepaid: totals.totalRepaid.toString(),
+            totalShortfall: totals.totalShortfall.toString(),
+          }
+        : null,
+      reputationAvailable: totals !== null,
+      vaults: perVault,
+    };
+    if (mine.length > 0 && totals === null) {
+      out.reputationNote =
+        "This borrower's vault(s) do not expose the reputation counters: the deployed Sepolia generation predates them. The counters exist in the current contract source and will read live on the next deployment.";
+    }
+    if (mine.length === 0) {
+      out.reputationNote = "This address is not the borrower of any vault on this factory yet, so there is no on-chain reputation to show.";
+    }
+    return out;
+  }
+
   // ---- transaction builders --------------------------------------------------
   // Payload shape: { to, data, value: "0", chainId, method, description, warnings }
 
@@ -498,6 +567,7 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     getLoan,
     getClaim,
     getFees,
+    getBorrowerRep,
     buildProposeOffer,
     buildAcceptOffer,
     buildRepayDirect,

@@ -64,7 +64,7 @@ Point any MCP client at it, e.g.:
 
 See `.env.example`.
 
-## Tools (13)
+## Tools (16)
 
 ### Reads
 
@@ -78,6 +78,19 @@ See `.env.example`.
 | `pristine_get_loan` | `vault`, `loanId` | One loan's detail |
 | `pristine_get_claim` | `vault`, `tokenId` | One claim NFT's holder, balance, terms |
 | `pristine_get_fees` | `vault` | All fee parameters + the single feeRecipient |
+| `pristine_get_profile` | `address` | Borrower profile: on-chain reputation counters + off-chain socials (see Profiles below) |
+
+### Profiles (off-chain socials)
+
+Optional social links beside the on-chain reputation record, stored by the
+sibling API's profile layer (`../api/src/profiles.js`, shared JSON store).
+**MCP has no Instagram session auth** — profile writes here stay
+wallet-signature based, and these tools never sign anything.
+
+| Tool | Arguments | Notes |
+|---|---|---|
+| `pristine_link_instagram` | `address`, `handle`, optional `signature` | Without a signature, returns the exact canonical message for the wallet to `personal_sign`. With the signature, stores the link at status `claimed` (the wallet claims the handle; IG account control is the separate bio-code `verified` flow in the REST API) |
+| `pristine_unlink_instagram` | `address`, optional `signature` | Without a signature, returns the canonical unlink message. With the signature, removes the link |
 
 ### Actions
 

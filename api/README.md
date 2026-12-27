@@ -29,6 +29,11 @@ Environment (all optional — see `.env.example`):
 | `RPC_URL` | `https://sepolia.drpc.org` | Sepolia RPC endpoint |
 | `FACTORY_ADDRESS` | `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F` | PristineFactory address |
 | `PORT` | `4020` | HTTP port |
+| `PROFILES_FILE` | `api/data/profiles.json` | Off-chain borrower profile store (social links) |
+| `IG_APP_ID` | unset | Instagram (Meta) app id — enables Instagram sign-in |
+| `IG_APP_SECRET` | unset | Instagram app secret |
+| `IG_REDIRECT_URI` | unset | OAuth redirect URI registered in the Meta app; must point at this API's `/auth/instagram/callback` |
+| `API_SESSION_SECRET` | unset | HMAC secret for session JWTs (Instagram sign-in) |
 | `DEMO_EXECUTE` | unset (off) | Set to `1` (with the key file below) to enable demo execution |
 | `DEMO_SIGNER_KEY_FILE` | unset | Path to a file containing a Sepolia **testnet** private key |
 
@@ -218,6 +223,132 @@ Every `POST /tx/*` response has the shape:
   "warnings": ["…"]
 }
 ```
+
+## Borrower profiles & socials (off-chain)
+
+A profile layer that sits **beside** the on-chain reputation counters
+(`src/profiles.js`). Rep stays on-chain; this layer only stores **optional**
+social links a borrower chooses to attach to their wallet. It is off-chain
+only — the contracts are untouched — and a link can be removed at any time.
+Records live in a small JSON store (`PROFILES_FILE`, default
+`api/data/profiles.json`, created on first write, gitignored). The record
+shape is generic so other networks slot in later:
+
+```json
+{ "address": "0x…",
+  "socials": { "instagram": { "handle": "…", "igUserId": "12345" | null,
+                              "status": "claimed" | "verified",
+                              "linkedAt": "…", "updatedAt": "…" } | null },
+  "updatedAt": "…" }
+```
+
+**Status levels, honestly distinguished:**
+
+- `claimed` — the wallet signed the canonical link message (EIP-191
+  `personal_sign`) binding its address to the handle. Proves the *wallet*
+  claims the handle; it does **not** prove the wallet controls the
+  Instagram account.
+- `verified` — Instagram account control was *also* proven with a bio
+  code: the API issued a short-lived code, the borrower put it in their IG
+  bio, and a bio checker confirmed it. The checker is **pluggable**
+  (`createProfileService({ bioChecker })` in `src/profiles.js`) because
+  reading an arbitrary bio needs Instagram access this API does not have.
+  The default checker reports *unavailable*: `POST …/verify` then returns
+  `verification: "unavailable"` with an explanatory note and the link stays
+  `claimed`. **Nothing ever fakes `verified`.** To enable the tier, wire a
+  checker function backed by an integration that can read bios.
+
+The Instagram **user id** (immutable) is stored next to the handle
+(changeable) whenever it becomes known — returned by a bio checker at
+verify time, or bound automatically at Instagram sign-in (below).
+
+**Privacy note:** while a link is shown it is public — anyone can read
+`GET /profile/:address`, and linking a public identity to a wallet is
+visible for as long as the link stands. Unlinking removes it from this API
+entirely.
+
+### GET /profile/:address
+
+On-chain reputation (aggregated across the borrower's vaults) + the
+socials block. Note: the **deployed Sepolia vaults predate the reputation
+counters**, so for existing borrowers `reputation` reads `null` with
+`reputationAvailable: false` and an explanatory `reputationNote`; the
+counters exist in the current contract source and will read live on the
+next deployment.
+
+```bash
+curl $B/profile/0x72507af23bD98759824903A3EBb4AdE7877DA0eb
+```
+
+### POST /profile/:address/instagram/link
+
+Body: `{ "handle": "…", "signature": "0x…" }` — the signature is the
+wallet's `personal_sign` over the canonical message (returned verbatim by
+the MCP tool `pristine_link_instagram` when called without a signature):
+
+```
+Pristine Cash — link Instagram
+Address: 0x…
+Instagram: @handle
+Network: sepolia (chain 11155111)
+```
+
+Bad signatures, malformed handles, and signatures by a different wallet
+are rejected. Stores the link at status `claimed`.
+
+### POST /profile/:address/instagram/challenge
+
+Issues a bio code (`pristine-XXXXXX`, 30-minute expiry) for the `verified`
+tier. Authorized by a wallet signature over the canonical challenge
+message, or by an Instagram session token for this address.
+
+### POST /profile/:address/instagram/verify
+
+Runs the configured bio checker against the outstanding challenge. See
+the status note above: with no checker configured this honestly returns
+`verification: "unavailable"` and the link stays `claimed`.
+
+### DELETE /profile/:address/instagram
+
+Removes the link. Authorized by a wallet signature over the canonical
+unlink message (body `{ "signature": "0x…" }`), or by an Instagram session
+token for this address.
+
+## Instagram sign-in
+
+A borrower who has linked Instagram can also **sign in** with it
+(`src/auth.js`). Sessions are signed JWTs (HS256, `API_SESSION_SECRET`,
+7-day expiry).
+
+- `GET /auth/instagram` — 302 redirect to Instagram's OAuth authorize URL.
+- `GET /auth/instagram/callback` — exchanges the code for an IG access
+  token, fetches the IG user id + username, and resolves the profile whose
+  `socials.instagram` matches that IG account (by immutable user id first,
+  then by handle; only `claimed`/`verified` links count). On success it
+  issues the session token and binds the IG user id onto the profile if it
+  wasn't stored yet. If the IG account is linked to **no** wallet, the
+  callback returns `404 { "error": "no_linked_wallet", "igUserId", "username" }`
+  so the client can continue into the wallet-signed link flow — no session
+  is issued.
+- `GET /auth/me` — with `Authorization: Bearer <token>`, returns the
+  session's wallet address + full profile.
+
+**Hard security rule:** an Instagram session can read the profile and
+manage the profile/socials only (the challenge/unlink calls above accept
+a session for its *own* address). A session can **never** authorize a
+value-moving action. This API never custodies keys and every `/tx/*`
+endpoint returns an unsigned payload for a wallet to sign — session auth
+does not change that and is not a signing path. The MCP server has no
+session auth at all; it stays wallet-signature based.
+
+**Availability:** all four of `IG_APP_ID`, `IG_APP_SECRET`,
+`IG_REDIRECT_URI`, `API_SESSION_SECRET` must be set, or the `/auth/*`
+endpoints return `503` with a "not configured" error — never a fake
+success. A real Meta app (and Meta app review before public use) is a
+separate later step; the OAuth endpoints it must register are the ones
+above. The IG endpoints are env-overridable (`IG_OAUTH_BASE_URL`,
+`IG_TOKEN_BASE_URL`, `IG_GRAPH_BASE_URL`) for testing against a mock
+Instagram.
 
 ## Demo execution (off by default)
 
