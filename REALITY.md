@@ -5,8 +5,11 @@ agent-wallet, wSOL-cap, fuzz and invariant suites — plus 8/8 mainnet fork
 tests against the canonical Uniswap contracts; see VERIFICATION.md),
 deploy-ready. **DEPLOYED TO SEPOLIA on 2026-12-27** (see the deployment record
 below): factory, mock swap adapter, three test tokens and the demo vault are
-live on chain 11155111, and a complete loan flow (offer → acceptance → claim
-NFT) was executed against the live deployment as a smoke test. No mainnet
+live on chain 11155111, a complete loan flow (offer → acceptance → claim
+NFT) was executed against the live deployment as a smoke test, and the FULL
+lifecycle — transfer haircut, repayment, post-lockout surrender waterfall,
+partial surrender, and terminal shortfall — was executed live on a dedicated
+short-lockout test vault (see the lifecycle section below). No mainnet
 anything exists. No real funds are involved anywhere.**
 
 ## Sepolia deployment record (2026-12-27)
@@ -45,10 +48,13 @@ approve (`0x4145dc2f66259a354507a3d04bbae93f37ba9308d93bf52ab857262a2fa51363`),
 Acceptance disbursed the full 1,000 tUSDC principal, collected the 5 tUSDC
 (0.5%) origination fee to the fee recipient, and minted claim NFT tokenId 1 to
 the lender. Read-back: `loanCount` = 1, `ownerOf(1)` = deployer,
-`debtOf(0)` = 1,000 tUSDC. NOT smoke-tested live: repayment, staking,
-surrender/waterfall enforcement (the demo vault carries the production
-five-year lockout, so enforcement is unreachable on it by design), and the
-Uniswap adapter (still undeployed — LP hold).
+`debtOf(0)` = 1,000 tUSDC. At the time of this first deployment record, NOT
+smoke-tested live: repayment, staking, surrender/waterfall enforcement (the
+demo vault carries the production five-year lockout, so enforcement is
+unreachable on it by design), and the Uniswap adapter (still undeployed —
+LP hold). Repayment and the full surrender/waterfall path were subsequently
+exercised live on a dedicated short-lockout test vault — see the next
+section.
 
 **Environment note — this Sepolia's gas accounting is NOT mainnet-shaped.**
 Contract creation executed through this environment's Sepolia RPC burns
@@ -69,6 +75,107 @@ Etherscan API key (none available); the keyless Blockscout Sepolia endpoint
 was unreachable from the build VM. Contract sources remain fully available in
 this repo.
 
+## Short-lockout test vault — full lifecycle exercised live (2026-12-27)
+
+The demo vault's five-year lockout makes its enforcement path unreachable by
+design, so a second vault was created through the SAME factory with a
+900-second lockout — the lockout is a `createVault` parameter, so **no
+contract code was changed or redeployed**, and the demo vault is untouched
+(factory `vaultCount` is now 2; the demo vault's `lockoutEnd` and `loanCount`
+read back unchanged). Test vault: `0xEc51C4001d05BC9BACE02aC7cF78e9590a0B92D9`,
+created in tx `0x8e2bdba30208166bd90b821fd163e7ebdc72efcea7cda145f82ceab3086bdb61`
+(`createVault(deployer, 900, 300, 7 days)`; `lockoutEnd` = 1798343940).
+Actors: borrower = deployer; lender A `0x63676C677578FFD9fEe983eCba0C5F864F59bd38`;
+lender B `0x90eaa6F05372D4dcDe6E935171E5f14F1Ea01822`; holder C
+`0x800f782561d8b28CBCC1742C690334A9410953c4` — all fresh testnet-only wallets;
+the factory's fee recipient is the deployer. Amounts are smaller than a
+full-size run because the deployer's Sepolia balance after setup was
+~0.49 ETH: the collateral deposit was 0.42 ETH (≈837 tUSDC of mock-adapter
+capacity at the 5e26 rate). One setup attempt with an oversized 2.5 ETH
+deposit failed `insufficient funds` before any state change and was rerun at
+the corrected size; every step below then landed as recorded.
+
+1. **Two loans, senior then junior.** Borrower deposited 0.42 ETH
+   (`0xb76002b3ea0e95fea8ab24f8e5144b902679c86559dccf2e09d8b6a734e89170`).
+   Loan 0: A, 250 tUSDC @ 2000 bps, priority 1 (propose
+   `0x848106b28d578b2c59d08a6d1337edd31fd5a560b848ebfdb757b44418b36d18`,
+   accept `0x3c2e4c58a2b64375939749f65f72e053403d9931e425ee4584a5d4b3fdff3c0f`).
+   Loan 1: B, 200 tUSDC @ 2500 bps, priority 2 (propose
+   `0x6f66e84fb373594d980cab5dac522a0798821ec1df278842b135b2c0093ff0f7`,
+   accept `0xbbe3181bc69c9157920e083cf6b120e191a6c15f1382843c609b501e95908405`).
+2. **Pre-lockout refusal holds on this vault (step f).** Before expiry, B's
+   surrender via `safeTransferFrom` reverted on-chain with
+   `vault: lockout active - surrender refused`
+   (tx `0x93e750bb352e2e5534d6402d12ed75c3e6faa8dc9db76aa3ceb42ee64478e222`),
+   and a plain `transferFrom` of the claim to the vault reverted with
+   `vault: surrender via safeTransferFrom only`
+   (tx `0xe3f8b6632888bbad2dd9dadf66100d4e8f54ea91ed25e223ccb6f023aded5c91`).
+   The claim stayed with B throughout.
+3. **Holder-to-holder transfer haircut (step b).** A transferred claim
+   tokenId 1 to C (`0x581e63a3aa9bc7c34c5cde4f4e12ebaaadb35ac7a3cd26a51e9fe663df56b704`).
+   The claim's principal shrank by exactly 1,250,001 units — the 0.5% ceil of
+   the outstanding balance (principal + accrued interest + servicing) — and
+   the slice was minted to the fee recipient as fee claim loan 2 at the SAME
+   priority rank 1 (`TransferHaircut(0, 2, 1250001)` in the receipt). C became
+   the claim's holder and payee.
+4. **Partial repayment, interest-first (step c).** `repayDirect(loan 0,
+   50 tUSDC)` (`0x08a70323a63c75e53f65aebce8521ab45abd8af0cb0bc2c2419ca6cb8bb51d9d`):
+   the payment zeroed the claim's accrued interest first (153 units at
+   execution) and cut principal by the remaining 49,999,847; the full
+   50 tUSDC went to C, the CURRENT holder, not the original lender; the
+   receipt's `DirectRepayment` fee field is 125,003 units = the 0.25%
+   repayment fee (125,000) plus 3 units of accrued servicing collected to the
+   fee recipient in the same transaction.
+5. **Third loan.** Loan 3: A, 125 tUSDC @ 2000 bps, priority 3 (propose
+   `0x5ade550c6d0a7818a4e80e148abe3098c4342db8215fa1ff541a3a6319cc7bbc`,
+   accept `0x994d7f69ef6eacd805c16c6fe46af372e92b9689d15b7098091d43e2e7aea838`).
+6. **Post-lockout junior surrender — the waterfall (step d).** After the
+   900 s lockout expired, B surrendered the JUNIOR claim (loan 1, tokenId 2)
+   in full (`0xc2fd2da73d6b54b9f331b0bb35f2f3280da332ce0577b71c0834dbf83816d38a`).
+   In one transaction the waterfall paid: the senior claim loan 0 IN FULL to
+   its holder C (198,750,954 units including interest accrued to execution),
+   the rank-1 fee slice loan 2 in full to the fee recipient, then B's own
+   surrendered claim in full. Enforcement fees totaling 2,000,012 units
+   (0.5% of each recovery) were pulled from B ON TOP — the fee recipient's
+   balance delta matched fee-slice payment + fees exactly (3,250,019 units),
+   and B netted its full claim minus those fees. The surrendered tokenId 2
+   was burned (`ownerOf` now reverts). Loan 3, junior to the caller, was
+   untouched (still Active; lender A's balance delta in the transaction was
+   exactly 0).
+7. **Partial surrender (step d, second half).** A surrendered 50 tUSDC of
+   loan 3 with the amount carried in the transfer's data field
+   (`0x0befdb757f5015d91f79d33649f7b8254ef9cc425b832b3732a642f258b51401`):
+   A received exactly 49,750,000 units (50 tUSDC minus the 250,000-unit
+   enforcement fee), the claim NFT was RETURNED to A, loan 3's priority is
+   unchanged at 3, and the claim remains Active with ~75 tUSDC outstanding.
+8. **Shortfall (step e).** Loan 4: B, 568,727,441 units @ 2000 bps, priority 4
+   (propose `0x714d0b626b168de47a606a03394cacf654111f4c0705ba8f749627eb10acc1ed`,
+   accept `0xe1f90dbd8099c280ed6d40fd70e55ddaa2e7c6c9bac37d50eb0e1fbc4cf413d7`).
+   Loan 5: A, 250 tUSDC @ 2000 bps, priority 5 (propose
+   `0xeb9030a6088480f27b14a1db9af430b742ba753606a2645cc49ea5e84ce4b412`,
+   accept `0xdff7d361c631a745f46b0446738759acf795ccfb04b262ed9594f8201796e128`).
+   The surrender plan (senior loan 3: 75,000,534 + loan 4: 568,727,528 =
+   643,728,062 units) exceeded the vault's collateral capacity (387,485,472
+   units at the mock rate). B surrendered loan 4
+   (`0x33254871147c84c7fc1d90c91a8d0cc66a8b9d93d522b4e5412f72cb565d9601`):
+   senior loan 3 was paid in full to A first; loan 4 recovered what remained
+   and its unpaid remainder of **256,242,639 units was recorded as a
+   shortfall** (`ShortfallRecorded(4, 256242639)`; loan 4 status
+   `ResolvedUnrecovered`; its token burned); loan 5, junior to the caller,
+   received nothing and was NOT written off — it remains Active at the full
+   250 tUSDC with its priority intact against any future collateral, per
+   judgment call 5 below. The vault's liquid ETH ended at exactly 0.
+
+End state of the test vault: loans 0, 1, 2, 3 `Repaid`; loan 4
+`ResolvedUnrecovered` (shortfall 256,242,639 units); loan 5 `Active`
+(250 tUSDC). Small residual servicing ledgers (11, 12, 1, 8 and 2 units on
+loans 0–4) remain as the borrower's obligation to the fee recipient, to be
+collected at the borrower's next withdrawal/renewal, per judgment call 9.
+Deployer balance after the whole run: 0.070510498191171843 ETH. Still NOT
+exercised live anywhere: staking flows and the pending-call path (they need
+staked collateral), `repayCollateral`, and renewal — the offline suites cover
+them; live Sepolia runs have not.
+
 ## What is real (implemented in Solidity, exercised by tests)
 
 - **PristineVault** — the full product rule set from README.md/PROTOCOL.md:
@@ -76,7 +183,7 @@ this repo.
   by anyone and funded atomically only on explicit borrower acceptance; **no
   origination LTV cap**; priority strictly by acceptance order, never reset;
   simple actual/365 interest rounded up per accrual, applied interest-first;
-  0.25% voluntary-repayment fee in the loan currency, paid by the borrower on
+  0.5% voluntary-repayment fee in the loan currency, paid by the borrower on
   top; direct repayment of any creditor; collateral-funded repayment of the
   senior creditor only, via exact-output swaps bounded by a caller-set maximum
   ETH input; a five-year (parameterized) enforcement lockout from vault opening
@@ -144,25 +251,38 @@ this repo.
   vault position itself is NOT tokenized in v1 — vaults stay account-based;
   a vault-position NFT is a documented next step, not a silent omission.
 - **Contract sizing** — the vault is feature-dense; creation is split so every
-  contract fits EIP-170 with margin: the factory (2.2 KB runtime) deploys a
-  VaultDeployer (24.0 KB) which creates vaults (21.9 KB) and per-vault
-  staking managers as EIP-1167 clones of one shared implementation
-  (identical code, per-vault storage).
+  contract fits EIP-170 with margin: the factory (2,297 B runtime) deploys a
+  VaultDeployer (24,186 B — 390 B under the limit) which creates vaults
+  (22,104 B) and per-vault staking managers as EIP-1167 clones of one shared
+  implementation (identical code, per-vault storage). (The Dec 26 fee-ratchet
+  change initially pushed the VaultDeployer 404 B OVER the limit with inline
+  per-fee revert strings; the checks were factored into a single shared
+  `_ratchetFee` helper, which brought the vault below even its pre-change
+  size.)
 - **PristineFactory** — creates vaults + staking managers; its owner is the vaults'
   admin for the token allowlist only. The admin cannot move funds.
-- **Fee stack** — six protocol fees, all adjustable parameters (set at vault
-  creation, changeable afterwards by the protocol owner through the factory,
-  each with a hard on-chain bound), and **all routed to a single `feeRecipient`
-  address** — every currency alike ("all eth to one address"). On Sepolia the
-  recipient is the deployer/operator; it is a parameter the owner can repoint
-  at any time. Every fee executes automatically inside its triggering
-  transaction — no admin collection calls, no manual claiming, no off-chain
-  steps. Defaults:
-  - *Origination* — 0.5% of principal (bound: 5%), paid by the BORROWER in the
+- **Fee stack** — six protocol fees, and **all routed to a single
+  `feeRecipient` address** — every currency alike ("all eth to one address").
+  On Sepolia the recipient is the deployer/operator; it is a parameter the
+  owner can repoint at any time. Every fee executes automatically inside its
+  triggering transaction — no admin collection calls, no manual claiming, no
+  off-chain steps. **Fee policy (owner-directed, Dec 26, 2026): every fee is
+  0.5% and the staking spread is 10%. Those values are BOTH the initial
+  values every vault starts with AND the hard on-chain maximums — and the
+  dial only turns down: `setFeeParams` is a one-way ratchet, so a fee can be
+  lowered (to zero) by the protocol owner through the factory but can never
+  be raised, not even back up after a lowering. Fees can never go up.**
+  (This supersedes the original loose bounds — 5%/5%/5%/10%/50%/10% — and
+  raises the servicing and repayment defaults from 0.25% to 0.5%.) The
+  already-deployed Sepolia contracts predate this policy and keep their
+  creation-time code and settings (0.25%/yr servicing, 0.25% repayment, the
+  old bounds, two-way setters); nothing was redeployed, and the new policy
+  governs all future deployments. Values:
+  - *Origination* — 0.5% of principal (hard maximum 0.5%), paid by the BORROWER in the
     loan currency from the borrower's own funds in the acceptance transaction.
     The lender disburses the full principal and the borrower receives it in
     full; the fee is a separate pull, never netted from proceeds.
-  - *Servicing* — 0.25% per year on outstanding principal (bound: 5%/yr),
+  - *Servicing* — 0.5% per year on outstanding principal (hard maximum 0.5%/yr),
     accruing on its own clock (same actual/365, rounded up) into a per-claim
     ledger owed by the borrower to the fee recipient. It is **never part of a
     lender's claim** and is never taken out of any payment: it is collected
@@ -170,12 +290,12 @@ this repo.
     renewal transactions. Claim payments apply interest → principal.
     Parameter changes apply prospectively: accruals checkpoint under the old
     rate first.
-  - *Repayment* — 0.25% in the loan currency (bound: 5%) on voluntary
+  - *Repayment* — 0.5% in the loan currency (hard maximum 0.5%) on voluntary
     repayments, both paths, paid by the borrower ON TOP (the README rule,
     parameterized). On the collateral-funded path, collateral buys the claim
     amount only; the fee is pulled from the borrower's own tokens.
-  - *Enforcement* — 0.5% of amounts recovered through the waterfall (bound:
-    10%), paid by the SURRENDERING claim holder ON TOP of the recovery, from
+  - *Enforcement* — 0.5% of amounts recovered through the waterfall (hard
+    maximum 0.5%), paid by the SURRENDERING claim holder ON TOP of the recovery, from
     the surrendering holder's own funds in each recovered claim's currency.
     Creditors always receive their claims in full; the fee cannot shrink what
     a creditor is owed or jump the queue, and if the surrendering holder
@@ -185,13 +305,13 @@ this repo.
     charged zero here — this fee is a deliberate, owner-directed change,
     disclosed as such.** An earlier build deducted it from recoveries; the
     owner's collateral rule below superseded that.
-  - *Staking spread* — 10% of staking rewards (bound: 50%), taken only out of
+  - *Staking spread* — 10% of staking rewards (hard maximum 10%), taken only out of
     reward YIELD at exit completion, never out of staked principal. If the
     forward to the recipient fails, the ETH stays in the vault as collateral
     and a `FeeForwardFailed` event is emitted — a failed fee transfer can
     never brick an exit or a pending call.
-  - *Transfer haircut* — 0.5% of a claim's outstanding balance (bound: 10%)
-    on every claim-NFT transfer, taken as a slice of the claim itself and
+  - *Transfer haircut* — 0.5% of a claim's outstanding balance (hard maximum
+    0.5%) on every claim-NFT transfer, taken as a slice of the claim itself and
     minted to the fee recipient as a fee claim at the same rank (see the
     claims bullet above). No cash moves at transfer time.
 - **THE COLLATERAL INVARIANT (named design invariant, owner-directed): "fees
@@ -216,7 +336,7 @@ this repo.
   through the factory exactly like the fee parameters, so it tracks measured
   pool depth. It is inert until `wsolToken` is configured with the canonical
   wSOL address. Covered by `test/PristineWsolCap.t.sol` (6 tests).
-- **Tests & verification** — 55 offline Foundry tests (unit/acceptance, ERC-721
+- **Tests & verification** — 56 offline Foundry tests (unit/acceptance, ERC-721
   claims, agent-wallet, wSOL cap, fuzz, invariant) covering every behavior
   above with exact amounts, 8 mainnet fork tests against the canonical
   Uniswap contracts (below), plus a Halmos formal-verification layer over the
@@ -300,8 +420,10 @@ this repo.
    `feeRecipient` and operator address — that is where all protocol fees are
    meant to land at mainnet. This is documentation of intent only: the Sepolia
    deployment configuration is unchanged, and the testnet deployer/operator
-   stays as-is on testnet. The repayment fee's 25 bps follows the
-   README/PROTOCOL simulation rule; the rest are the owner's approved defaults.
+   stays as-is on testnet. Fee levels were revised by the owner on Dec 26,
+   2026: all fees 0.5% and the staking spread 10%, as both initial values and
+   hard maximums, adjustable downward only (see the fee-stack bullet above);
+   the deployed Sepolia contracts keep their original settings.
 4. **Enforcement fee is an owner-directed change from the README**: the README
    charged no platform fee on waterfall enforcement; the owner directed 0.5%
    of recoveries. Under the owner's collateral invariant it is charged to the
