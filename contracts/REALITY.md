@@ -1,7 +1,9 @@
 # Pristine v1 — what is real, what is not
 
-**Status: built, tested (49/49 Foundry tests passing — unit, claims,
-agent-wallet, fuzz and invariant suites), deploy-ready. NOT yet deployed
+**Status: built, tested (55/55 offline Foundry tests passing — unit, claims,
+agent-wallet, wSOL-cap, fuzz and invariant suites — plus 8/8 mainnet fork
+tests against the canonical Uniswap contracts; see VERIFICATION.md),
+deploy-ready. NOT yet deployed
 to Sepolia — the fresh testnet deployer holds 0 Sepolia ETH and every faucet that
 could fund it without an account is browser-only (the one anonymous option, the
 pk910 PoW faucet, requires in-browser mining; the rest require sign-ups/logins that
@@ -143,11 +145,27 @@ it. No mainnet anything exists. No real funds are involved anywhere.**
   caller, transferee's claim, or reward yield) — this rule drove the final
   shape of the origination, servicing, enforcement and transfer fees, and it
   is one of the formally stated properties in VERIFICATION.md (P10).
-- **Tests & verification** — 49 Foundry tests (unit/acceptance, ERC-721 claims,
-  agent-wallet, fuzz, invariant) covering every behavior above with exact
-  amounts, plus a Halmos formal-verification layer over the core properties.
-  Full status, scopes and reproduction commands: **VERIFICATION.md**. Run:
-  `forge test`, or everything via `script/verify.sh`.
+- **wSOL settlement-size cap (owner-approved interim policy, Dec 26, 2026:
+  cap, don't drop)** — Ethereum-mainnet wrapped SOL is the protocol's weak
+  leg: its largest Uniswap V3 pool holds ≈ $235K TVL, two orders of magnitude
+  thinner than the USDC/WBTC pools, so a large wSOL claim could not be
+  settled by the waterfall at any sane price. Rather than dropping wSOL as a
+  loan currency, origination of wSOL-denominated loans is capped: a vault
+  rejects acceptance of a wSOL offer whose principal exceeds `wsolLoanCap`
+  (default **250 wSOL**, 9 decimals — ≈ $15K at the ~$60 reference price in
+  force when the policy was set, ~6% of the main pool's TVL). The cap binds
+  principal only, only for the configured wSOL token, is enforced at offer
+  acceptance (where the exposure is created), and is admin-adjustable
+  through the factory exactly like the fee parameters, so it tracks measured
+  pool depth. It is inert until `wsolToken` is configured with the canonical
+  wSOL address. Covered by `test/PristineWsolCap.t.sol` (6 tests).
+- **Tests & verification** — 55 offline Foundry tests (unit/acceptance, ERC-721
+  claims, agent-wallet, wSOL cap, fuzz, invariant) covering every behavior
+  above with exact amounts, 8 mainnet fork tests against the canonical
+  Uniswap contracts (below), plus a Halmos formal-verification layer over the
+  core properties. Full status, scopes and reproduction commands:
+  **VERIFICATION.md**. Run: `forge test`, or everything via
+  `script/verify.sh`.
 
 ## What is still simulated or mocked — plainly
 
@@ -155,15 +173,42 @@ it. No mainnet anything exists. No real funds are involved anywhere.**
   prices and pre-funded test-token inventory behind the same `ISwapAdapter`
   interface the vault uses in production. It proves the accounting, not a market.
   `UniswapV3SwapAdapter` is implemented against the real SwapRouter02/QuoterV2
-  interfaces (exact-output, router-enforced max input, same-transaction refunds)
-  but is **not deployed** — Sepolia has no real liquidity for these tokens, and
-  mainnet deployment is gated on the in-house security review and staged
-  rollout described below (no external audit is planned).
+  contracts and, since Dec 26, 2026, **fork-verified against the canonical
+  mainnet deployments** (`test/UniswapFork.t.sol`, pinned block 26,715,000 —
+  see VERIFICATION.md for exactly what that does and doesn't prove). The
+  research pass over the adapter (the Uniswap brief in the project notes)
+  found three real defects, all now fixed and fork-proven:
+  (1) **QuoterV2 was declared `view`** — canonical QuoterV2 quote functions
+  are non-view and state-writing, so the old declarations would have reverted
+  under STATICCALL against the real contract; the interface (and
+  `ISwapAdapter`'s quote functions) are now non-view, and the fork tests get
+  real quotes on-chain (10,000 USDC = 6.3387 ETH at the pinned block).
+  (2) **Swaps carried no deadline** — SwapRouter02's param structs have no
+  deadline field; every adapter swap is now wrapped in
+  `multicall(block.timestamp + tolerance, …)`, the only deadline the router
+  enforces, and the fork tests prove the canonical router kills an expired
+  one. (3) **The exact-input shortfall path had `amountOutMinimum = 0`** —
+  the spend-the-last-collateral path now derives its floor from a fresh
+  quote less a 1% slippage bound, never zero.
+  Two further hardening changes came with the fixes: a **TWAP deviation
+  band** (30-minute pool TWAP via `observe()`; an execution that would fill
+  more than 2% worse than TWAP reverts) — an **execution guardrail only**,
+  in the same family as `maxEthIn`: it bounds what a settlement may pay and
+  **triggers nothing**; Pristine has no price-triggered enforcement and this
+  check is not wired into any enforcement path — and the vault's redundant
+  per-step re-quoting in the waterfall was removed (steps now spend against
+  the remaining aggregate budget, decremented by actual spend). The fork
+  tests include a live manipulation case: a 3,000 ETH dump moved the spot
+  quote for 10,000 USDC from 6.34 ETH to 28.01 ETH and the adapter refused
+  to execute. The adapter remains **NOT deployed** — Sepolia has no real
+  liquidity for these tokens, no vault points at it, and mainnet deployment
+  is gated on the in-house security review and staged rollout described
+  below (no external audit is planned). SwapRouter02 remains the execution
+  target (no Universal Router migration).
   **LP HOLD (owner-directed, pending the owner's word): all
   liquidity-pool work is paused** — no LP positions, no liquidity
-  provisioning design, no pool build-out beyond the swap adapter interface
-  and the mock the tests require. The adapter stays an interface; nothing
-  about pools moves until the owner lifts the hold.
+  provisioning, no pool build-out. The fixes above are adapter code and
+  tests only; nothing about pools moves until the owner lifts the hold.
 - **Staking.** `StakingManager` escrows ETH in 32-ETH-unit positions and accrues
   the README's illustrative 3% simple rate with a 7-day exit delay. It makes **no
   beacon-chain deposits**, holds no signing keys, and verifies no consensus state.

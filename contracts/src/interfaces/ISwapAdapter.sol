@@ -7,6 +7,11 @@ pragma solidity ^0.8.26;
 ///         a price to trigger enforcement, caps, or seizures. Quotes only bound how
 ///         much ETH a voluntary repayment or a post-lockout waterfall call consumes,
 ///         and every swap is bounded by a caller-supplied maximum ETH input.
+/// @dev The quote functions are deliberately NOT `view`: the canonical production
+///      quoter (Uniswap QuoterV2) exposes non-view, state-writing quote functions
+///      that revert under STATICCALL, so a `view` declaration here would make the
+///      production adapter unusable. Quotes remain read-only in effect — they
+///      change no protocol state — but they must be callable with a regular CALL.
 interface ISwapAdapter {
     /// @notice Acquire exactly `amountOut` of `token`, delivered to the caller (the vault).
     /// @dev Caller sends ETH with the call (msg.value >= required input). Any unspent ETH
@@ -21,14 +26,19 @@ interface ISwapAdapter {
         returns (uint256 ethSpent);
 
     /// @notice ETH required to acquire exactly `amountOut` of `token` (quote only).
-    function quoteEthForExactTokens(address token, uint256 amountOut) external view returns (uint256 ethRequired);
+    function quoteEthForExactTokens(address token, uint256 amountOut) external returns (uint256 ethRequired);
 
     /// @notice Token amount acquirable by spending exactly `ethIn` ETH (quote only).
     /// @dev Used ONLY by terminal shortfall settlement, where the remaining collateral
     ///      cannot cover the next waterfall step in full.
-    function quoteTokensForExactEth(address token, uint256 ethIn) external view returns (uint256 tokensOut);
+    function quoteTokensForExactEth(address token, uint256 ethIn) external returns (uint256 tokensOut);
 
     /// @notice Spend ALL ETH sent with the call to acquire as much `token` as possible,
     ///         delivered to the caller. Used only by terminal shortfall settlement.
+    /// @dev Implementations MUST bound the output from below: derive a minimum-out
+    ///      from a fresh quote and the implementation's slippage bound, and revert
+    ///      rather than fill below it. A zero minimum-out on this path — the one
+    ///      that spends the last of the collateral — is a critical execution leak
+    ///      (sandwich target), not a simplification.
     function swapExactInputEthForTokens(address token) external payable returns (uint256 tokensOut);
 }

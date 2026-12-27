@@ -267,6 +267,31 @@ contract PristineVault is ERC721, ReentrancyGuard {
         emit FeeRecipientUpdated(newRecipient);
     }
 
+    // ------------------------------------------------------- wSOL size cap
+    /// @notice Settlement-size cap for wrapped-SOL loans (owner-approved
+    ///         interim policy, Dec 26, 2026: cap, don't drop). Ethereum-mainnet
+    ///         wSOL liquidity is roughly two orders of magnitude thinner than
+    ///         USDC/WBTC (largest V3 pool ≈ $235K TVL — see the Uniswap brief
+    ///         in the project notes), so a large wSOL claim could not be
+    ///         settled by the waterfall at any sane price. The cap binds
+    ///         where the exposure is created — at loan origination (offer
+    ///         acceptance) — on principal only, only for the configured wSOL
+    ///         token, and is admin-adjustable like the fee parameters as pool
+    ///         depth changes. Default 250 wSOL (9 decimals) ≈ $15K at the
+    ///         ~$60 reference price in force when the policy was set: a
+    ///         low-five-figure ceiling, ~6% of the main pool's TVL. Inert
+    ///         until `wsolToken` is configured.
+    address public wsolToken;
+    uint256 public wsolLoanCap = 250 * 1e9; // 250 wSOL, 9 decimals
+    event WsolCapUpdated(address indexed token, uint256 cap);
+
+    /// @notice Configure the wSOL settlement-size cap (token + max principal).
+    function setWsolCap(address token, uint256 cap) external onlyAdmin {
+        wsolToken = token;
+        wsolLoanCap = cap;
+        emit WsolCapUpdated(token, cap);
+    }
+
     // ------------------------------------------------------------- collateral
 
     /// @notice Deposit native ETH collateral. Only the borrower deposits (PROTOCOL §1).
@@ -377,6 +402,9 @@ contract PristineVault is ERC721, ReentrancyGuard {
         require(o.open, "vault: offer not open");
         require(o.epoch == epoch, "vault: offer from closed period");
         require(block.timestamp <= o.expiry, "vault: offer expired");
+        if (o.token == wsolToken && wsolToken != address(0)) {
+            require(o.principal <= wsolLoanCap, "vault: wSOL loan exceeds settlement cap");
+        }
         o.open = false;
         uint256 originationFee = _bpsCeil(o.principal, originationFeeBps);
         IERC20(o.token).safeTransferFrom(o.lender, borrower, o.principal);
@@ -683,7 +711,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
         (uint256[] memory ids, uint256[] memory pays, uint256 totalQuote) = _planWaterfall(loanId, req);
         if (liquidEth() >= totalQuote) {
             require(totalQuote <= maxEthTotal, "vault: exceeds max ETH");
-            _executeWaterfall(ids, pays, from, loanId);
+            _executeWaterfall(ids, pays, from, loanId, maxEthTotal);
             emit CallExecuted(loanId, from, totalQuote);
             _settleSurrenderedToken(loanId, from);
         } else if (stakingManager.totalLockedPrincipal() > 0) {
@@ -736,7 +764,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
         (uint256[] memory ids, uint256[] memory pays, uint256 totalQuote) = _planWaterfall(loanId, req);
         if (liquidEth() >= totalQuote) {
             require(totalQuote <= maxEthTotal, "vault: exceeds max ETH");
-            _executeWaterfall(ids, pays, surrenderedBy, loanId);
+            _executeWaterfall(ids, pays, surrenderedBy, loanId, maxEthTotal);
             delete pendingCall;
             emit CallExecuted(loanId, surrenderedBy, totalQuote);
             _settleSurrenderedToken(loanId, surrenderedBy);
@@ -769,9 +797,12 @@ contract PristineVault is ERC721, ReentrancyGuard {
     ///      seniority is (priority, creation order), so a claim's own fee slices
     ///      rank with it but behind it — then the caller's requested amount.
     ///      Claims junior to the caller are never in the plan.
+    /// @dev NOT `view`: adapter quotes are non-view calls (the canonical
+    ///      QuoterV2 quote functions write state; see ISwapAdapter). The plan
+    ///      itself changes no protocol state — it only reads claims and sums
+    ///      the per-step quotes the aggregate `maxEthTotal` check needs.
     function _planWaterfall(uint256 callerLoanId, uint256 callerReq)
         internal
-        view
         returns (uint256[] memory ids, uint256[] memory pays, uint256 totalQuote)
     {
         uint256 callerPriority = loans[callerLoanId].priority;
@@ -813,10 +844,27 @@ contract PristineVault is ERC721, ReentrancyGuard {
         return id == surrenderedId ? surrenderedBy : holderOf(id);
     }
 
-    function _waterfallStep(uint256 id, uint256 pay, address feePayer, uint256 surrenderedId) internal {
+    /// @dev No per-step re-quote here: `_planWaterfall` already quoted every
+    ///      step for the aggregate `maxEthTotal` check, and a same-transaction
+    ///      re-quote reads identical state — it buys nothing the router's
+    ///      `amountInMaximum` doesn't already enforce, at a full simulated
+    ///      swap of gas per step. Instead the step is funded with the
+    ///      REMAINING waterfall budget (capped at liquid ETH) as both the
+    ///      value sent and the swap's maximum input; the adapter refunds the
+    ///      unspent remainder in the same transaction, and the step returns
+    ///      the ETH actually spent so the budget decrements by reality, not
+    ///      by a stale quote. Sequential steps move the pool price, so a
+    ///      later step may legitimately cost more than its plan-time quote;
+    ///      the shared remaining budget absorbs that, and if the budget truly
+    ///      runs out the router reverts the surrender (the holder retries
+    ///      with a higher `maxEthTotal`) rather than overspending it.
+    function _waterfallStep(uint256 id, uint256 pay, address feePayer, uint256 surrenderedId, uint256 budget)
+        internal
+        returns (uint256 ethSpent)
+    {
         Loan storage l = loans[id];
-        uint256 ethNeeded = swapAdapter.quoteEthForExactTokens(l.token, pay);
-        swapAdapter.swapExactEthForTokens{value: ethNeeded}(l.token, pay, ethNeeded);
+        uint256 value = Math.min(budget, liquidEth());
+        ethSpent = swapAdapter.swapExactEthForTokens{value: value}(l.token, pay, value);
         _accrue(id);
         uint256 applied = _settle(id, pay);
         address holder = _surrenderPayee(id, surrenderedId, feePayer);
@@ -826,11 +874,17 @@ contract PristineVault is ERC721, ReentrancyGuard {
         if (enfFee > 0) IERC20(l.token).safeTransferFrom(feePayer, feeRecipient, enfFee);
     }
 
-    function _executeWaterfall(uint256[] memory ids, uint256[] memory pays, address feePayer, uint256 surrenderedId)
-        internal
-    {
+    function _executeWaterfall(
+        uint256[] memory ids,
+        uint256[] memory pays,
+        address feePayer,
+        uint256 surrenderedId,
+        uint256 maxEthTotal
+    ) internal {
+        uint256 budget = maxEthTotal;
         for (uint256 k = 0; k < ids.length; k++) {
-            _waterfallStep(ids[k], pays[k], feePayer, surrenderedId);
+            uint256 ethSpent = _waterfallStep(ids[k], pays[k], feePayer, surrenderedId, budget);
+            budget -= ethSpent;
         }
     }
 

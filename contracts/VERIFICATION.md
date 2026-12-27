@@ -8,12 +8,14 @@ below plus conservative staged caps at any launch.
 ## Reproduce everything
 
 ```bash
-forge test            # layer 1: unit + fuzz + invariant (49 tests)
+forge test            # layer 1: unit + fuzz + invariant (55 tests; fork suite skips)
+MAINNET_RPC_URL=https://eth.drpc.org \
+  forge test --match-contract UniswapForkTest   # layer 1b: mainnet fork tests (8)
 script/verify.sh      # layers 1 + 2 (adds the Halmos formal proofs)
 pip install halmos    # the open-source prover used for layer 2
 ```
 
-## Layer 1 — Foundry (all passing, 49/49)
+## Layer 1 — Foundry (all passing, 55/55 offline)
 
 - **Unit / acceptance** (`test/Pristine.t.sol`, 22 tests): every protocol rule
   end-to-end, exact amounts — including surrender refusal before the lockout
@@ -28,6 +30,11 @@ pip install halmos    # the open-source prover used for layer 2
 - **Agent wallets** (`test/PristineAgents.t.sol`, 4 tests): a mock
   contract wallet as lender and as borrower end-to-end, ERC-1271 validation,
   single-transaction EIP-2612 permit acceptance.
+- **wSOL cap** (`test/PristineWsolCap.t.sol`, 6 tests): the settlement-size
+  cap for wSOL-denominated loans — default value, inert until the wSOL token
+  is configured, oversized origination reverts (offer left open), loan at
+  exactly the cap originates, other tokens unaffected, admin adjustment in
+  both directions.
 - **Fuzz** (`test/PristineFuzz.t.sol`, 4 properties × 256 runs): accrual math,
   origination fee, repayment splits, waterfall ordering — over randomized
   inputs, checked against independently computed expectations.
@@ -36,6 +43,54 @@ pip install halmos    # the open-source prover used for layer 2
   conservation across the system boundary, token conservation, no loan tokens
   stranded in the vault, priority exactly as recorded at creation, settled
   claims stay settled, transfers conserve total claims.
+
+## Layer 1b — Mainnet fork tests (`test/UniswapFork.t.sol`, 8/8 passing)
+
+Run against a pinned mainnet fork (block **26,715,000**) via the free public
+RPC **https://eth.drpc.org** (archive-capable at that block; publicnode's
+free endpoint refuses archive requests without a token — expect occasional
+free-tier rate-limit noise on re-runs; the Foundry fork cache makes re-runs
+cheap). Without `MAINNET_RPC_URL` set, these tests skip, so the offline
+suite above is unaffected. Observed values below are from the recorded run
+at the pinned block.
+
+**What they prove** (against the canonical SwapRouter02
+`0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45`, QuoterV2
+`0x61fFE014bA17989E743c5F6cB21bF9697530B21e`, WETH and the V3 factory):
+
+- **The QuoterV2 fix is real.** The adapter's corrected non-view interface
+  gets quotes on-chain identical to a direct canonical-quoter call:
+  10,000 USDC = **6.338742519419967953 ETH**; 1 ETH = **1,577.821359 USDC**;
+  1 WBTC = **31.352575347645199715 ETH**. (The previous `view` declarations
+  would have reverted under STATICCALL — that failure mode is what the fix
+  removed; off-chain `eth_call` quoting masked it.)
+- **A real exact-output swap settles end-to-end** through the adapter's
+  deadline-wrapped multicall: exactly 10,000 USDC delivered, ETH spent equal
+  to the same-state quote to the wei, unspent ETH refunded to the caller,
+  adapter balance unchanged by the swap.
+- **The deadline pattern binds.** A SwapRouter02 multicall carrying an
+  expired deadline reverts on the canonical router — the mechanism every
+  adapter swap now travels through.
+- **The exact-input floor holds.** Spending 1 ETH returned exactly the
+  quoted 1,577.821359 USDC, above the quote-less-1% floor of
+  1,562.043145 USDC the adapter enforced as `amountOutMinimum`.
+- **The TWAP band blocks manipulated execution.** Unmanipulated, spot and
+  30-minute TWAP agree (6.3387 vs 6.3433 ETH per 10,000 USDC). After a
+  3,000 ETH dump into the WETH/USDC 0.05% pool moved the spot quote to
+  **28.0098 ETH** for the same 10,000 USDC (+342%), the adapter reverted
+  with the band error despite a 1,000 ETH caller-supplied maximum — the
+  per-swap cap ratchets with a manipulated spot price; the band does not.
+
+**What they do NOT prove:** anything about a live deployment — the adapter
+remains undeployed, no vault points at it, and the LP hold is unchanged.
+A pinned fork is a snapshot, not the live chain: pool state, TWAP history
+and prices at any future deploy time differ and must be re-verified then.
+The wSOL pool is not fork-tested for the band (too thin and
+observation-starved to be meaningful); wSOL risk is controlled by the
+origination cap instead. Fork tests exercise the adapter standalone, not a
+full vault waterfall against real pools — the waterfall's accounting is
+proven against the mock adapter in layer 1, and a fork-level waterfall run
+remains future work for the deployment gate.
 
 ## Layer 2 — Halmos formal proofs (`test/PristineSymbolic.t.sol`)
 
@@ -86,8 +141,11 @@ sample. Re-run `script/verify.sh` and check.
 ## What is NOT verified
 
 - The four timed-out properties above, formally (see the table).
-- The Uniswap adapter against a real router (no Sepolia liquidity; LP work
-  is on hold by owner direction — see REALITY.md).
+- The Uniswap adapter **deployed** anywhere, or a full vault waterfall
+  executed against real pools: the adapter is fork-verified standalone
+  against the canonical contracts (layer 1b) but remains undeployed, and
+  LP work is on hold by owner direction — see REALITY.md.
+- The TWAP band against the wSOL pool specifically (see layer 1b).
 - Real beacon-chain staking (v1 staking is escrow + accrual, labeled as such).
 - Anything about legal enforceability — per the owner's framing, the code is
   the enforceability opinion, and these artifacts are how anyone checks it.

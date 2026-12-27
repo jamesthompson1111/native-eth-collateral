@@ -71,6 +71,11 @@ contract PristineFactory is Ownable {
         PristineVault(vault).setFeeRecipient(recipient);
     }
 
+    /// @notice Configure a vault's wSOL settlement-size cap (see PristineVault).
+    function setVaultWsolCap(address payable vault, address token, uint256 cap) external onlyOwner {
+        PristineVault(vault).setWsolCap(token, cap);
+    }
+
     function vaultCount() external view returns (uint256) {
         return vaults.length;
     }

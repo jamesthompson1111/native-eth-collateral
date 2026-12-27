@@ -24,3 +24,8 @@ runs = 256
 # Pristine v1 — Sepolia testnet ONLY. See REALITY.md.
 [rpc_endpoints]
 sepolia = "https://ethereum-sepolia-rpc.publicnode.com"
+# Used ONLY by the read-only mainnet fork tests (test/UniswapFork.t.sol,
+# pinned block 26,715,000; pass it as MAINNET_RPC_URL). Chosen because its
+# free public endpoint serves archive state at the pinned block. Nothing is
+# ever deployed or broadcast to mainnet.
+mainnet = "https://eth.drpc.org"
