@@ -3,14 +3,71 @@
 **Status: built, tested (55/55 offline Foundry tests passing — unit, claims,
 agent-wallet, wSOL-cap, fuzz and invariant suites — plus 8/8 mainnet fork
 tests against the canonical Uniswap contracts; see VERIFICATION.md),
-deploy-ready. NOT yet deployed
-to Sepolia — the fresh testnet deployer holds 0 Sepolia ETH and every faucet that
-could fund it without an account is browser-only (the one anonymous option, the
-pk910 PoW faucet, requires in-browser mining; the rest require sign-ups/logins that
-were out of bounds for this build). The moment the deployer address is funded with
-Sepolia ETH, `script/Deploy.s.sol` deploys everything in one broadcast; the script
-was executed end-to-end against a local chain carrying Sepolia's chain ID to prove
-it. No mainnet anything exists. No real funds are involved anywhere.**
+deploy-ready. **DEPLOYED TO SEPOLIA on 2026-12-27** (see the deployment record
+below): factory, mock swap adapter, three test tokens and the demo vault are
+live on chain 11155111, and a complete loan flow (offer → acceptance → claim
+NFT) was executed against the live deployment as a smoke test. No mainnet
+anything exists. No real funds are involved anywhere.**
+
+## Sepolia deployment record (2026-12-27)
+
+Deployer: `0x72507af23bD98759824903A3EBb4AdE7877DA0eb` (fresh testnet-only key,
+held outside this repo). Funded with 0.655 Sepolia ETH; **0.651226225400548430
+ETH remained** after deployment and the smoke test. Broadcast RPC:
+`https://sepolia.drpc.org`; read-backs cross-checked against
+`https://ethereum-sepolia-rpc.publicnode.com`. All 15 script transactions
+landed in blocks **12420661–12420662** with status 0x1.
+
+| Contract | Address | Deploy tx | Gas used |
+|---|---|---|---|
+| tUSDC (TestToken) | `0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E` | `0x59fac7df30cb2991b2943cb10026553914b6270620d1f29eb6a90b335e80b465` | 3,121,998 |
+| tWBTC (TestToken) | `0xA3169fa0723817EF8456eD5C75df54637dF29546` | `0xc9b6d20439c31bfa6f7177c3ffbe07e0c0952e72ccadc1d7acd22c148e12f6b4` | 3,121,998 |
+| tWSOL (TestToken) | `0x32f0DFc2d8Ce0428d94cF40D833e67EC849d97F1` | `0x57b7e940cee32fe4f57f1306d1c9776ec8e7572cfce0832e318f6002f7c5aeb9` | 3,121,998 |
+| MockSwapAdapter | `0x98CDBfE3DE669289482d0a4a3cd5c1260D382f07` | `0xe7ff48070adb66b6f05a2f64153a4746ddb36a41d102641a3d6132df48ad4204` | 3,797,224 |
+| PristineFactory | `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F` | `0x9d6a0f782ad6259d679943e061ab5b0af6940d4ebc7998052f95fd4f69c360e7` | 49,196,653 |
+| DemoVault (via factory) | `0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0` | `0xfd052f62d2f9679fda0e552a2e789ced844450ded1cafd1c02f08da6a6981120` (createVault call) | 36,947,637 |
+
+The remaining 9 script transactions (3 `setRate` calls, 3 adapter liquidity
+mints of 100M tUSDC / 100K tWBTC / 10M tWSOL, 3 `setVaultToken` allowlist
+calls) all succeeded in the same blocks; full receipts are in
+`broadcast/Deploy.s.sol/11155111/run-latest.json`. On-chain read-back verified:
+code at all six addresses (vault runtime 22,375 bytes); factory
+`feeRecipient` = deployer, `swapAdapter` = the mock adapter above, `owner` =
+deployer, `vaultCount` = 1, `vaults(0)` = the demo vault; adapter holds the
+minted test-token liquidity; demo vault `borrower` = deployer.
+
+**Live smoke test (2026-12-27):** the full loan path ran against the live
+deployment with the deployer acting as lender, borrower and fee recipient:
+mint 10,000 tUSDC (`0xb9199a38bd7182daeb517e140e36dddb9999071310dddeb77d4c281fcd8ad631`),
+approve (`0x4145dc2f66259a354507a3d04bbae93f37ba9308d93bf52ab857262a2fa51363`),
+`proposeOffer` 1,000 tUSDC @ 500 bps (`0x3219084f5bac152a13319613c394f69f991d01d8ad419e0824dcc064ec0a4a8b`),
+`acceptOffer` (`0xc5ddd55735ada77137ec39f2105e546565678a831e3f105f18ecf44b329da83a`).
+Acceptance disbursed the full 1,000 tUSDC principal, collected the 5 tUSDC
+(0.5%) origination fee to the fee recipient, and minted claim NFT tokenId 1 to
+the lender. Read-back: `loanCount` = 1, `ownerOf(1)` = deployer,
+`debtOf(0)` = 1,000 tUSDC. NOT smoke-tested live: repayment, staking,
+surrender/waterfall enforcement (the demo vault carries the production
+five-year lockout, so enforcement is unreachable on it by design), and the
+Uniswap adapter (still undeployed — LP hold).
+
+**Environment note — this Sepolia's gas accounting is NOT mainnet-shaped.**
+Contract creation executed through this environment's Sepolia RPC burns
+roughly 6.4× the gas the identical init code uses on a local chain or a
+mainnet-fork simulation (TestToken: 3,121,998 here vs 488,798 locally), and
+blocks carry a 200,000,000 gas limit. Two initial broadcasts failed
+out-of-gas at standard Foundry estimates for this reason; the successful
+broadcast used `--gas-estimate-multiplier 1500`. Gas *prices* are nominal
+(~0.045 gwei), so the total deployment + smoke cost was only ~0.0038 ETH —
+but any future Sepolia work here must budget gas *limits* at mainnet
+estimates ×10 or more. One stray diagnostic TestToken deployment from the
+gas investigation sits at `0xe210C57F19B6A99580382c1bF2ac6bE620a2B2C7`
+(tx `0x532e3133275162b4aa19caa82f904823a4ee5db7bf2c025a940f6a75060b0cd0`);
+it is not part of the protocol deployment.
+
+**Source verification:** not done. Sepolia Etherscan verification requires an
+Etherscan API key (none available); the keyless Blockscout Sepolia endpoint
+was unreachable from the build VM. Contract sources remain fully available in
+this repo.
 
 ## What is real (implemented in Solidity, exercised by tests)
 
@@ -287,10 +344,12 @@ load is carried instead by the in-house route below and by conservative staged
 caps at launch. PROTOCOL.md's audit/legal gates are superseded by this
 direction; this file is the record of that change.
 
-1. Fund the testnet deployer → deploy to Sepolia → verify sources on Etherscan
-   Sepolia → run the acceptance gates from PROTOCOL.md against the live testnet
-   deployment. (The fuzz, invariant and formal layers PROTOCOL.md asked for as
-   future work now exist — see VERIFICATION.md.)
+1. ~~Fund the testnet deployer → deploy to Sepolia~~ **Done 2026-12-27** (see
+   the deployment record at the top of this file). Still open in this step:
+   verify sources on a Sepolia explorer (blocked on an Etherscan API key —
+   see the record) and run the acceptance gates from PROTOCOL.md against the
+   live testnet deployment. (The fuzz, invariant and formal layers
+   PROTOCOL.md asked for as future work now exist — see VERIFICATION.md.)
 2. **In-house security review** (the substitute for an external audit, per the
    owner's direction): an operator-run review of the full codebase; heavy
    Foundry fuzz + invariant testing on the waterfall/interest/shortfall
