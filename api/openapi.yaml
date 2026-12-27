@@ -18,6 +18,15 @@ info:
     bio-code check, which needs a bio checker configured on the server —
     the default is unavailable and verification then honestly reports so.
 
+    PUBLIC READ KEY — read GET routes (/protocol, /vaults..., and
+    GET /profile/{address}) require the public read key, sent as the
+    x-api-key header or as Authorization: Bearer <key>. The key is public
+    by design (published on the terms page, which always carries the
+    current key) and read-only: it never authorizes a write (403 on
+    profile mutations) and is not accepted by /tx/*. Missing/wrong key is
+    401; rate limits are 120 requests/minute per key and per client IP
+    (429 with Retry-After). /health is public; /auth/* is unchanged.
+
     SECURITY NOTE — Instagram sessions (the /auth paths) can read the
     profile and manage the profile/socials ONLY. A session can NEVER
     authorize a value-moving action: every /tx/* endpoint returns an
@@ -25,6 +34,8 @@ info:
     accepted there. Without IG_APP_ID / IG_APP_SECRET / IG_REDIRECT_URI /
     API_SESSION_SECRET configured, the /auth/* endpoints return 503.
 servers:
+  - url: https://pristine-cash.147-182-162-151.sslip.io
+    description: Production (public read key required for read GET routes — see security schemes)
   - url: http://localhost:4020
 tags:
   - name: protocol
@@ -52,18 +63,26 @@ paths:
       tags: [protocol]
       summary: Protocol-level info from the factory
       operationId: protocolInfo
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       responses:
         '200':
           description: Protocol info
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProtocolInfo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults:
     get:
       tags: [vaults]
       summary: List all vaults created by the factory
       operationId: listVaults
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       responses:
         '200':
           description: Vault list
@@ -72,12 +91,17 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/VaultSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}:
     get:
       tags: [vaults]
       summary: Full detail for one vault
       operationId: vaultDetail
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
       responses:
@@ -86,12 +110,17 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/VaultDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}/offers:
     get:
       tags: [vaults]
       summary: List all offers on a vault (enumerated via OfferProposed logs + offers(i) reads)
       operationId: listOffers
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
       responses:
@@ -102,12 +131,17 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Offer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}/loans:
     get:
       tags: [vaults]
       summary: List all loans on a vault
       operationId: listLoans
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
       responses:
@@ -118,12 +152,17 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Loan' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}/loans/{loanId}:
     get:
       tags: [vaults]
       summary: One loan by id
       operationId: getLoan
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
         - name: loanId
@@ -136,12 +175,17 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}/claims/{tokenId}:
     get:
       tags: [vaults]
       summary: One claim NFT — owner, decoded on-chain metadata, and its loan record
       operationId: getClaim
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
         - name: tokenId
@@ -154,12 +198,17 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Claim' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /vaults/{address}/fees:
     get:
       tags: [vaults]
       summary: Live fee stack, hard maximums, and fee recipient for a vault
       operationId: getFees
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - $ref: '#/components/parameters/VaultAddress'
       responses:
@@ -168,6 +217,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FeesResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /tx/propose-offer:
     post:
@@ -298,6 +349,9 @@ paths:
       tags: [profiles]
       summary: Borrower profile — on-chain reputation counters aggregated across the borrower's vaults, plus the off-chain socials block
       operationId: getProfile
+      security:
+        - publicReadKeyHeader: []
+        - publicReadKeyBearer: []
       parameters:
         - name: address
           in: path
@@ -309,6 +363,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '400': { $ref: '#/components/responses/Error' }
   /profile/{address}/instagram/link:
     post:
@@ -479,6 +535,15 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
+    publicReadKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Public read key (public by design; published on the terms page, which always carries the current key). Read-only — never authorizes a write. Current key — pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea
+    publicReadKeyBearer:
+      type: http
+      scheme: bearer
+      description: The same public read key sent as Authorization Bearer — pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea. Not to be confused with the Instagram session JWT (instagramSession), which is a different Bearer token used only by /auth/me.
     instagramSession:
       type: http
       scheme: bearer
@@ -492,6 +557,24 @@ components:
       schema: { type: string, pattern: '^0x[0-9a-fA-F]{40}$' }
       example: '0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0'
   responses:
+    Unauthorized:
+      description: Missing or invalid public read API key
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+    RateLimited:
+      description: Public-read rate limit exceeded (120 requests/minute per key and per client IP)
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait before retrying }
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
     Error:
       description: Error
       content:

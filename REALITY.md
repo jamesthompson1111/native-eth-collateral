@@ -625,8 +625,10 @@ are in this repo; none of them custodies keys, and none touches mainnet.
   Verified 2026-12-27 against the live deployment: protocol/vault/loan/
   claim reads match the deployment record (loan 0: 1,000 tUSDC principal,
   deployer holds claim #1); all five builders' payloads decode to the exact
-  contract calls; demo gating verified (403 when off). **The API is not
-  deployed anywhere yet — it runs locally.** Note the default public RPC
+  contract calls; demo gating verified (403 when off). **At that
+  verification the API was not deployed anywhere — it ran locally; see the
+  Dec 27, 2026 public read API launch note below for the production
+  hosting configuration.** Note the default public RPC
   (sepolia.drpc.org) rejects large JSON-RPC batches and wide `eth_getLogs`
   ranges; `api/src/chain.js` disables batching and halves log ranges
   adaptively.
@@ -682,6 +684,33 @@ Two facts these builds surfaced, recorded plainly:
   deployment; nothing already deployed was altered. (The landing page's
   fee table was updated to this clean stack and redeployed to production
   on 2026-12-27.)
+
+**Public read API launch configuration (Dec 27, 2026).** The REST API's
+read `GET` routes (`/protocol`, `/vaults…` including
+offers/loans/claims/fees, and `GET /profile/:address`) are now gated by a
+**public read key** — public by design, published in `api/README.md`,
+`api/openapi.yaml`, `web/docs.html`, and on the terms page
+(`web/terms.html`), which always carries the current key. Current key:
+`pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea`, sent as
+`x-api-key` or `Authorization: Bearer <key>`; missing/wrong is 401
+(timing-safe comparison). Rotation is env-led via `PUBLIC_READ_API_KEY`.
+The key is read-only: presenting it on a profile mutation
+(link/challenge/verify/unlink) is rejected 403 before normal handling,
+and it is never accepted by `/tx/*` or `/auth/*`. `/health` stays public;
+`/auth/*` session/OAuth behavior is unchanged (its Bearer is a session
+JWT, not the read key). In-memory fixed-window rate limiting (no new
+dependencies): **120 requests/minute per public key and 120/minute per
+client IP** (env overrides `PUBLIC_READ_KEY_RATE_LIMIT_PER_MINUTE` /
+`PUBLIC_READ_IP_RATE_LIMIT_PER_MINUTE`); excess is 429 with
+`Retry-After`. Public production base URL:
+**https://pristine-cash.147-182-162-151.sslip.io** — the launch
+configuration is hosting on the Proof of Wubs droplet (147.182.162.151)
+via systemd + Caddy HTTPS, being stood up separately (parent/integration
+step; not deployed by the API change itself). Tests:
+`api/test/public-read-api.test.mjs` (`cd api && npm test`) covers key
+success (both headers), 401s, the 403 write rejection, and the rate
+limiter. Instagram sign-in stays **unconfigured/503** (no Meta app), as
+recorded below.
 
 ## Borrower profiles, Instagram link + Instagram sign-in (Dec 27, 2026)
 

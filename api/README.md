@@ -7,6 +7,40 @@ transactions for a wallet to sign. **It never custodies keys.**
 - Factory: `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F`
 - Demo vault: `0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0`
 - Default RPC: `https://sepolia.drpc.org`
+- **Public production base URL: `https://pristine-cash.147-182-162-151.sslip.io`**
+
+## Public read access
+
+Read (`GET`) endpoints — `/protocol`, `/vaults…` (including
+`offers`/`loans`/`claims`/`fees`), and `GET /profile/:address` — require a
+**public read key**. The key is public by design (it is published here and
+on the terms page) and is **read-only**: it can never authorize a write —
+presenting it on a profile mutation returns `403`, and it is not accepted
+by `/tx/*` or as an `/auth/*` session.
+
+```
+pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea
+```
+
+Send it either way:
+
+```bash
+curl https://pristine-cash.147-182-162-151.sslip.io/protocol \
+  -H 'x-api-key: pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea'
+# or
+curl https://pristine-cash.147-182-162-151.sslip.io/protocol \
+  -H 'Authorization: Bearer pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea'
+```
+
+- Missing or wrong key: `401 { "error": … }`.
+- **Rate limits:** 120 requests/minute per public key and 120
+  requests/minute per client IP (separate fixed-window buckets). Excess
+  returns `429 { "error": … }` with a `Retry-After` header.
+- `GET /health` is public (no key). `/auth/*` is unchanged — its Bearer
+  token is a session JWT, not the read key.
+- **Rotation:** the server reads the key from `PUBLIC_READ_API_KEY`
+  (defaulting to the key above), so rotation is env-led: set the new key,
+  restart, and publish it — the terms page always carries the current key.
 
 The chain logic lives in `src/chain.js` (`createClient({ rpcUrl, factoryAddress })`)
 and is shared with the MCP server in `../mcp`. `src/server.js` is only the
@@ -20,6 +54,7 @@ HTTP layer. Amounts are returned as decimal strings of base units, plus a
 cd api
 npm install
 npm start            # listens on PORT (default 4020)
+npm test             # public-read gate tests (test/public-read-api.test.mjs)
 ```
 
 Environment (all optional — see `.env.example`):
@@ -29,6 +64,9 @@ Environment (all optional — see `.env.example`):
 | `RPC_URL` | `https://sepolia.drpc.org` | Sepolia RPC endpoint |
 | `FACTORY_ADDRESS` | `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F` | PristineFactory address |
 | `PORT` | `4020` | HTTP port |
+| `PUBLIC_READ_API_KEY` | `pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea` | Public read key gating the read `GET` routes (public by design; see "Public read access") |
+| `PUBLIC_READ_KEY_RATE_LIMIT_PER_MINUTE` | `120` | Fixed-window rate limit per public key |
+| `PUBLIC_READ_IP_RATE_LIMIT_PER_MINUTE` | `120` | Fixed-window rate limit per client IP |
 | `PROFILES_FILE` | `api/data/profiles.json` | Off-chain borrower profile store (social links) |
 | `IG_APP_ID` | unset | Instagram (Meta) app id — enables Instagram sign-in |
 | `IG_APP_SECRET` | unset | Instagram app secret |
@@ -46,9 +84,14 @@ provider rejects it.
 ## Endpoints
 
 ```bash
-B=http://localhost:4020
+B=https://pristine-cash.147-182-162-151.sslip.io   # or http://localhost:4020 locally
+K=pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea   # public read key
 V=0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0   # demo vault
 ```
+
+Read examples below pass `-H "x-api-key: $K"` (equivalently
+`-H "Authorization: Bearer $K"`). `/health` needs no key; `/tx/*` POSTs do
+not use the read key.
 
 ### GET /health
 
@@ -62,7 +105,7 @@ curl $B/health
 Factory-level info: chain, fee recipient, swap adapter, vault count.
 
 ```bash
-curl $B/protocol
+curl $B/protocol -H "x-api-key: $K"
 ```
 
 ### GET /vaults
@@ -70,7 +113,7 @@ curl $B/protocol
 All vaults created by the factory, with each vault's borrower.
 
 ```bash
-curl $B/vaults
+curl $B/vaults -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address
@@ -82,7 +125,7 @@ lockout (`lockoutEnd`, `lockoutActive`), epoch, collateral
 `feeMaximums`, and the wSOL cap (`wsolLoanCap`, `wsolToken`).
 
 ```bash
-curl $B/vaults/$V
+curl $B/vaults/$V -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address/offers
@@ -92,7 +135,7 @@ recovered by scanning `OfferProposed` events from the deploy block
 (12420661) and each offer is then read via `offers(i)`.
 
 ```bash
-curl $B/vaults/$V/offers
+curl $B/vaults/$V/offers -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address/loans
@@ -101,13 +144,13 @@ All loans with live `debtOf` / `servicingOwedOf`, claim holder, status
 (`Active` / `Repaid` / `ResolvedUnrecovered`), and formatted amounts.
 
 ```bash
-curl $B/vaults/$V/loans
+curl $B/vaults/$V/loans -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address/loans/:loanId
 
 ```bash
-curl $B/vaults/$V/loans/0
+curl $B/vaults/$V/loans/0 -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address/claims/:tokenId
@@ -117,7 +160,7 @@ Claim NFT view: current owner, the decoded on-chain `tokenURI` metadata
 (`loanId = tokenId - 1`).
 
 ```bash
-curl $B/vaults/$V/claims/1
+curl $B/vaults/$V/claims/1 -H "x-api-key: $K"
 ```
 
 ### GET /vaults/:address/fees
@@ -125,7 +168,7 @@ curl $B/vaults/$V/claims/1
 The `fees` + `feeMaximums` + `feeRecipient` subset of the vault detail.
 
 ```bash
-curl $B/vaults/$V/fees
+curl $B/vaults/$V/fees -H "x-api-key: $K"
 ```
 
 ### POST /tx/propose-offer
@@ -277,7 +320,7 @@ counters exist in the current contract source and will read live on the
 next deployment.
 
 ```bash
-curl $B/profile/0x72507af23bD98759824903A3EBb4AdE7877DA0eb
+curl $B/profile/0x72507af23bD98759824903A3EBb4AdE7877DA0eb -H "x-api-key: $K"
 ```
 
 ### POST /profile/:address/instagram/link
