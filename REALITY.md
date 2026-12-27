@@ -556,10 +556,14 @@ Two facts these builds surfaced, recorded plainly:
   deployed above carry the earlier fee generation (live reads: origination
   50, servicing **25**, repayment **25**, enforcement 50, staking spread
   1000, transfer 50 bps; on-chain maximums 500/500/500/1000/5000/1000). The
-  current source in this repo carries the owner's locked policy — all fees
-  0.5% (50 bps), staking spread 10% (1000 bps), with the maximums equal to
+  current source in this repo carries the owner's locked policy — the
+  clean stack: origination 0.5% (50 bps), servicing 0.1%/yr (10 bps),
+  claim transfer 0.5% (50 bps), staking spread 10% (1000 bps), with the
+  repayment and enforcement fees cut entirely — and the maximums equal to
   those values so the dials only turn down. The API and MCP report live
   on-chain values, so they show the deployed generation's numbers; the
   landing page's fee table shows the locked policy and its testnet section
   discloses this difference. The locked policy governs every future
-  deployment; nothing already deployed was altered.
+  deployment; nothing already deployed was altered. (The landing page's
+  fee table was updated to this clean stack and redeployed to production
+  on 2026-12-27.)

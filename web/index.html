@@ -88,17 +88,16 @@
 
   <section id="fees">
     <h2>Fees</h2>
+    <p class="muted">Half a percent to open, a tenth a year, half a percent when a claim changes hands, ten percent of the staking yield. Nothing else.</p>
     <table>
       <thead>
         <tr><th scope="col">Fee</th><th scope="col">Rate</th></tr>
       </thead>
       <tbody>
         <tr><td>Origination</td><td class="value">0.5%</td></tr>
-        <tr><td>Servicing</td><td class="value">0.5% per year</td></tr>
-        <tr><td>Repayment</td><td class="value">0.5%</td></tr>
-        <tr><td>Enforcement</td><td class="value">0.5%</td></tr>
+        <tr><td>Servicing</td><td class="value">0.1% per year</td></tr>
         <tr><td>Claim transfer</td><td class="value">0.5%</td></tr>
-        <tr><td>Staking spread</td><td class="value">10%</td></tr>
+        <tr><td>Staking yield</td><td class="value">10%</td></tr>
       </tbody>
     </table>
     <p class="table-note">These are maximums, set in the contract. <strong>Fees can only go down.</strong></p>
@@ -126,7 +125,7 @@
     <span class="badge">Testnet</span>
     <h2>Live on Sepolia testnet</h2>
     <p class="muted">Test tokens only. No real funds.</p>
-    <p class="muted">This deployment predates the locked fee policy above — on-chain, its servicing and repayment fees still read 0.25%, under the old, looser maximums. The locked policy governs the current contracts and every future deployment.</p>
+    <p class="muted">This deployment predates the locked fee policy above — on-chain it still runs the old fee generation: servicing reads 0.25%, and it still carries repayment and enforcement fees the locked policy has since cut entirely, under the old, looser maximums. The locked policy governs the current contracts and every future deployment.</p>
     <table>
       <thead>
         <tr><th scope="col">Contract</th><th scope="col">Address</th></tr>
