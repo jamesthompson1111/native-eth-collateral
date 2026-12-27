@@ -507,7 +507,15 @@ are in this repo; none of them custodies keys, and none touches mainnet.
   production deployment `dpl_HnbQekyD2QochswbtrHsGcFoYbs9`). Pages:
   `index.html` (what it is, how it works, the locked fee table, the proof
   stack with the Halmos timeouts stated, the Sepolia addresses labeled
-  TESTNET) and `docs.html` (API + MCP overview). **Remaining step:**
+  TESTNET) and `docs.html` (API + MCP overview). **Copy correction
+  2026-12-27:** the fees section previously stated "Fees never come out of
+  the collateral." That was wrong per Jim's design correction (Dec 26,
+  23:08 ET): servicing (0.1%/yr) IS taken in ETH out of the collateral —
+  it is the named exception; all other fees never touch collateral. The
+  line now reads "Fees never come out of the collateral — except
+  servicing: a tenth a year, taken in ETH. It's the only one." Redeployed
+  (production deployment `dpl_5nq3NmaLKGmDBzaravLppjdkgRAF`) and verified
+  in the live HTML. **Remaining step:**
   pristine.cash still resolves nowhere — pointing the Porkbun DNS at this
   Vercel project is deliberately not done yet (owner's word).
 - **REST API — `api/`** (Node, ethers v6; run: `cd api && npm install &&
@@ -556,10 +564,14 @@ Two facts these builds surfaced, recorded plainly:
   deployed above carry the earlier fee generation (live reads: origination
   50, servicing **25**, repayment **25**, enforcement 50, staking spread
   1000, transfer 50 bps; on-chain maximums 500/500/500/1000/5000/1000). The
-  current source in this repo carries the owner's locked policy — all fees
-  0.5% (50 bps), staking spread 10% (1000 bps), with the maximums equal to
+  current source in this repo carries the owner's locked policy — the
+  clean stack: origination 0.5% (50 bps), servicing 0.1%/yr (10 bps),
+  claim transfer 0.5% (50 bps), staking spread 10% (1000 bps), with the
+  repayment and enforcement fees cut entirely — and the maximums equal to
   those values so the dials only turn down. The API and MCP report live
   on-chain values, so they show the deployed generation's numbers; the
   landing page's fee table shows the locked policy and its testnet section
   discloses this difference. The locked policy governs every future
-  deployment; nothing already deployed was altered.
+  deployment; nothing already deployed was altered. (The landing page's
+  fee table was updated to this clean stack and redeployed to production
+  on 2026-12-27.)
