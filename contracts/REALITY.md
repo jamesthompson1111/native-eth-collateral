@@ -515,7 +515,15 @@ are in this repo; none of them custodies keys, and none touches mainnet.
   line now reads "Fees never come out of the collateral — except
   servicing: a tenth a year, taken in ETH. It's the only one." Redeployed
   (production deployment `dpl_5nq3NmaLKGmDBzaravLppjdkgRAF`) and verified
-  in the live HTML. **Remaining step:**
+  in the live HTML. **Copy flip 2026-12-27:** per Jim's direction (Dec 26,
+  23:11 ET) the same line was rewritten to state what the fees are,
+  positively, instead of leading with the negation: it now reads "One fee
+  comes out of the collateral: servicing, a tenth a year, taken in ETH.
+  Every other fee is paid on top — your collateral is otherwise
+  untouched." Same facts (servicing is the only fee drawn from collateral,
+  0.1%/yr, in ETH). Redeployed (production deployment
+  `dpl_Are1NoixFwKevDZ6WQqDQzb9F5PQ`) and verified in the live HTML.
+  **Remaining step:**
   pristine.cash still resolves nowhere — pointing the Porkbun DNS at this
   Vercel project is deliberately not done yet (owner's word).
 - **REST API — `api/`** (Node, ethers v6; run: `cd api && npm install &&
