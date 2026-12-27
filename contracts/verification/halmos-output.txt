@@ -1,0 +1,72 @@
+=== check_NoWithdrawWithDebt 01:30:56
+No files changed, compilation skipped
+   |
+   |                              ^^^^^^^^^^^^^^^^^^^^^
+   |
+
+   |
+   |                             ^^^^^^^^^
+   |
+
+   |
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+   |
+   |              ^^^^^^^^^
+   |
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+   |
+   |                                    ^^^^^^
+   |
+
+   |
+   |                                ^^^^^^
+   |
+
+   |
+   |                              ^^^^
+   |
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+   |
+   |              ^^^^^^^^^
+   |
+           
+           
+           
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+    |
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+
+=== check_SurrenderRevertsBeforeLockout (run separately, same code, same flags)
+[PASS] check_SurrenderRevertsBeforeLockout(uint256,uint256,uint256) (paths: 8, time: 1.25s, bounds: [])
+exit=0 for check_SurrenderRevertsBeforeLockout
+
+Notes: exit=124 = the 400 s wall-clock wrapper killed the solver (no result,
+no counterexample). check_OriginationConservation exit=1 is Halmos reporting
+its own 300 s per-assertion solver TIMEOUT the same way. No check produced a
+counterexample. Full unfiltered logs were produced by script/verify.sh runs
+of each check_* function in test/PristineSymbolic.t.sol with
+--solver bitwuzla --solver-timeout-assertion 300000
+--solver-timeout-branching 60000.

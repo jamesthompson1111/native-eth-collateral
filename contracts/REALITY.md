@@ -1,0 +1,271 @@
+# Pristine v1 — what is real, what is not
+
+**Status: built, tested (49/49 Foundry tests passing — unit, claims,
+agent-wallet, fuzz and invariant suites), deploy-ready. NOT yet deployed
+to Sepolia — the fresh testnet deployer holds 0 Sepolia ETH and every faucet that
+could fund it without an account is browser-only (the one anonymous option, the
+pk910 PoW faucet, requires in-browser mining; the rest require sign-ups/logins that
+were out of bounds for this build). The moment the deployer address is funded with
+Sepolia ETH, `script/Deploy.s.sol` deploys everything in one broadcast; the script
+was executed end-to-end against a local chain carrying Sepolia's chain ID to prove
+it. No mainnet anything exists. No real funds are involved anywhere.**
+
+## What is real (implemented in Solidity, exercised by tests)
+
+- **PristineVault** — the full product rule set from README.md/PROTOCOL.md:
+  native-ETH-only collateral; borrower-gated deposits/withdrawals; offers proposed
+  by anyone and funded atomically only on explicit borrower acceptance; **no
+  origination LTV cap**; priority strictly by acceptance order, never reset;
+  simple actual/365 interest rounded up per accrual, applied interest-first;
+  0.25% voluntary-repayment fee in the loan currency, paid by the borrower on
+  top; direct repayment of any creditor; collateral-funded repayment of the
+  senior creditor only, via exact-output swaps bounded by a caller-set maximum
+  ETH input; a five-year (parameterized) enforcement lockout from vault opening
+  during which **no lender can force anything and no price is read anywhere**;
+  post-lockout enforcement by surrender with a senior-first waterfall (seniors
+  in full, then only the surrendering holder's ask, juniors below untouched);
+  pending surrenders against staked collateral with exit requests, staking
+  freeze, and junior lending still open; terminal shortfall settlement that
+  records per-loan lender losses
+  and zeroes the borrower's obligation (non-recourse accounting); debt-free
+  renewal that closes old offers and restarts the lockout.
+- **Enforcement by surrender — there is NO call function.** A lender enforces
+  by safe-transferring their claim NFT to the vault contract; the transfer's
+  receiver callback runs the enforcement waterfall in the same transaction.
+  In the owner's framing: **presenting the instrument is the call; the
+  contract won't accept it before the lockout ends.** Before the lockout
+  expires the contract REFUSES receipt — any transfer of a claim NFT to the
+  contract reverts — so the instrument physically cannot be presented early.
+  The amount rides in the transfer's data field (empty/`0` = the full claim;
+  a second word bounds the ETH the waterfall may spend). Surrender is
+  redemption/extinguishment, NOT a holder-to-holder transfer, so the transfer
+  haircut does NOT apply to it. The surrendered token is burned when its claim
+  is extinguished, returned to the surrendering holder when a balance remains,
+  and held in escrow by the vault while a surrender pends against staking
+  exits (cancelling the pending call returns it). A senior claim settled by
+  someone else's surrender keeps its token; its claim settles to zero on the
+  record.
+- **ERC-721 claims** — every accepted loan mints a claim NFT (the vault itself
+  is the registry; tokenId = loanId + 1) to the lender, carrying the claim's
+  terms (vault, currency, principal, rate, priority rank, funding time) in
+  contract storage, exposed through on-chain metadata. **All payments —
+  repayments and waterfall recoveries — pay the claim's CURRENT HOLDER**, and
+  only the current holder may surrender a claim for enforcement. Priority is
+  bound to the claim,
+  never to a wallet. **Transferring a claim haircuts it**: the claim's
+  outstanding balance shrinks by the transfer fee (default 0.5%) inside the
+  transfer itself — every transfer path passes through the token contract's
+  single transfer hook, so there is no way around it and no cash, allowance
+  or second step is needed — and the shaved slice is minted to the fee
+  recipient as its own claim at the SAME priority rank, collectable through
+  the normal repayment/waterfall paths. Total claims against the vault are
+  unchanged by a transfer; the borrower's obligation does not drop. Repeated
+  transfers compound the haircut — a deliberate transfer tax; claims are
+  sticky. (An earlier design charged the transfer fee as a currency pull from
+  the transferee, and before that as ETH attached to the transfer; both were
+  superseded by the owner's final mechanism — the claim itself pays.)
+- **Agent-controlled wallets are first-class users.** There are no EOA
+  assumptions anywhere: no `tx.origin` checks, no logic that breaks when
+  `msg.sender` is a contract, and **no signatures anywhere in the core
+  protocol** — authorization is on-chain state (borrower address, claim
+  ownership) only, so smart accounts, ERC-4337 wallets, multisigs and agent
+  EOAs all work identically. Every action is a single atomic contract call;
+  there are no UI-only steps and no human-only gates. For funding legs,
+  `acceptOfferWithPermits` additionally accepts EIP-2612 permits for both
+  legs so acceptance stays single-transaction where a loan currency supports
+  permits (EOA/agent-EOA signers; contract-wallet signers use standing
+  allowances, which every agent framework already handles, or batch
+  approve+call in one UserOperation). A complete event stream (offers,
+  funding, claims minted/transferred with haircut, per-claim waterfall
+  payments, repayments, servicing collection, staking moves) lets an agent
+  reconstruct full protocol state from logs alone. Verified by tests: a mock
+  contract wallet acts as lender (funds, holds, transfers a claim) and as
+  borrower (opens a vault, deposits, accepts, repays) end-to-end, plus an
+  ERC-1271 validation mock and the permit acceptance path. The borrower's
+  vault position itself is NOT tokenized in v1 — vaults stay account-based;
+  a vault-position NFT is a documented next step, not a silent omission.
+- **Contract sizing** — the vault is feature-dense; creation is split so every
+  contract fits EIP-170 with margin: the factory (2.2 KB runtime) deploys a
+  VaultDeployer (24.0 KB) which creates vaults (21.9 KB) and per-vault
+  staking managers as EIP-1167 clones of one shared implementation
+  (identical code, per-vault storage).
+- **PristineFactory** — creates vaults + staking managers; its owner is the vaults'
+  admin for the token allowlist only. The admin cannot move funds.
+- **Fee stack** — six protocol fees, all adjustable parameters (set at vault
+  creation, changeable afterwards by the protocol owner through the factory,
+  each with a hard on-chain bound), and **all routed to a single `feeRecipient`
+  address** — every currency alike ("all eth to one address"). On Sepolia the
+  recipient is the deployer/operator; it is a parameter the owner can repoint
+  at any time. Every fee executes automatically inside its triggering
+  transaction — no admin collection calls, no manual claiming, no off-chain
+  steps. Defaults:
+  - *Origination* — 0.5% of principal (bound: 5%), paid by the BORROWER in the
+    loan currency from the borrower's own funds in the acceptance transaction.
+    The lender disburses the full principal and the borrower receives it in
+    full; the fee is a separate pull, never netted from proceeds.
+  - *Servicing* — 0.25% per year on outstanding principal (bound: 5%/yr),
+    accruing on its own clock (same actual/365, rounded up) into a per-claim
+    ledger owed by the borrower to the fee recipient. It is **never part of a
+    lender's claim** and is never taken out of any payment: it is collected
+    automatically from the borrower inside their repayment, withdrawal and
+    renewal transactions. Claim payments apply interest → principal.
+    Parameter changes apply prospectively: accruals checkpoint under the old
+    rate first.
+  - *Repayment* — 0.25% in the loan currency (bound: 5%) on voluntary
+    repayments, both paths, paid by the borrower ON TOP (the README rule,
+    parameterized). On the collateral-funded path, collateral buys the claim
+    amount only; the fee is pulled from the borrower's own tokens.
+  - *Enforcement* — 0.5% of amounts recovered through the waterfall (bound:
+    10%), paid by the SURRENDERING claim holder ON TOP of the recovery, from
+    the surrendering holder's own funds in each recovered claim's currency.
+    Creditors always receive their claims in full; the fee cannot shrink what
+    a creditor is owed or jump the queue, and if the surrendering holder
+    cannot pay it the surrender reverts whole. (Surrendering holders must hold
+    and approve the currencies of the claims senior to them — that is the
+    honest cost of the on-top design.) **The README
+    charged zero here — this fee is a deliberate, owner-directed change,
+    disclosed as such.** An earlier build deducted it from recoveries; the
+    owner's collateral rule below superseded that.
+  - *Staking spread* — 10% of staking rewards (bound: 50%), taken only out of
+    reward YIELD at exit completion, never out of staked principal. If the
+    forward to the recipient fails, the ETH stays in the vault as collateral
+    and a `FeeForwardFailed` event is emitted — a failed fee transfer can
+    never brick an exit or a pending call.
+  - *Transfer haircut* — 0.5% of a claim's outstanding balance (bound: 10%)
+    on every claim-NFT transfer, taken as a slice of the claim itself and
+    minted to the fee recipient as a fee claim at the same rank (see the
+    claims bullet above). No cash moves at transfer time.
+- **THE COLLATERAL INVARIANT (named design invariant, owner-directed): "fees
+  never come out of the collateral."** No fee is ever deducted from a vault's
+  ETH collateral. Collateral balance changes ONLY via: borrower deposits,
+  waterfall payments to creditors, staking allocation/exit, and debt-free
+  withdrawal. Every fee above is funded from someone's own pocket (borrower,
+  caller, transferee's claim, or reward yield) — this rule drove the final
+  shape of the origination, servicing, enforcement and transfer fees, and it
+  is one of the formally stated properties in VERIFICATION.md (P10).
+- **Tests & verification** — 49 Foundry tests (unit/acceptance, ERC-721 claims,
+  agent-wallet, fuzz, invariant) covering every behavior above with exact
+  amounts, plus a Halmos formal-verification layer over the core properties.
+  Full status, scopes and reproduction commands: **VERIFICATION.md**. Run:
+  `forge test`, or everything via `script/verify.sh`.
+
+## What is still simulated or mocked — plainly
+
+- **Swap liquidity.** Sepolia runs use `MockSwapAdapter`: operator-set constant
+  prices and pre-funded test-token inventory behind the same `ISwapAdapter`
+  interface the vault uses in production. It proves the accounting, not a market.
+  `UniswapV3SwapAdapter` is implemented against the real SwapRouter02/QuoterV2
+  interfaces (exact-output, router-enforced max input, same-transaction refunds)
+  but is **not deployed** — Sepolia has no real liquidity for these tokens, and
+  mainnet deployment is gated on the in-house security review and staged
+  rollout described below (no external audit is planned).
+  **LP HOLD (owner-directed, pending the owner's word): all
+  liquidity-pool work is paused** — no LP positions, no liquidity
+  provisioning design, no pool build-out beyond the swap adapter interface
+  and the mock the tests require. The adapter stays an interface; nothing
+  about pools moves until the owner lifts the hold.
+- **Staking.** `StakingManager` escrows ETH in 32-ETH-unit positions and accrues
+  the README's illustrative 3% simple rate with a 7-day exit delay. It makes **no
+  beacon-chain deposits**, holds no signing keys, and verifies no consensus state.
+  Rewards are paid from a pre-funded reserve (`fundRewards`) — if the reserve is
+  short, exits revert rather than underpay, and a pending call refuses to declare
+  shortfall while a matured exit is uncompleted. Real validator integration
+  (withdrawal credentials, operator architecture, beacon proofs, slashing/MEV
+  accounting) is a separate component, reviewed in-house, per PROTOCOL.md §8. The manager also
+  carries a clearly-labeled `applyPenalty` lab function for simulating consensus
+  penalties; it must be removed for production.
+- **Loan tokens.** `TestToken`s are permissionless-mint Sepolia stand-ins labeled
+  "Pristine Test … (Sepolia)". They are not USDC/WBTC/WSOL. Production requires
+  the verified token registry and wrapper-risk review in PROTOCOL.md.
+- **Interest accrual rounding.** Interest rounds up to the smallest unit at each
+  accrual touch, so many small touches can accrue a few units more than one
+  touch over the same period (lender-favorable dust). Disclosed here and in code.
+
+## Judgment calls where the spec was silent or reserved
+
+1. **Lockout start**: README says the lockout begins at vault opening → starts at
+   vault construction, not first loan (PROTOCOL.md listed this as reserved; the
+   README's wording governed).
+2. **Loan proceeds**: at acceptance, lender funds transfer directly to the
+   borrower (they are loan proceeds, not collateral). The vault never custodies
+   loan tokens except transiently inside a repayment/surrender.
+3. **Fee levels and recipient**: PROTOCOL.md left fee levels/recipient "subject
+   to approval"; the owner approved the six-fee stack documented above, with a
+   single `feeRecipient` for the whole protocol (the deployer on Sepolia,
+   repointable by the owner). **Mainnet intent (recorded Dec 26, 2026):** the
+   owner created a dedicated Pristine wallet,
+   `0x77efa13fd649f658ed7b6529ea816ddf292bb83e`, which is the intended MAINNET
+   `feeRecipient` and operator address — that is where all protocol fees are
+   meant to land at mainnet. This is documentation of intent only: the Sepolia
+   deployment configuration is unchanged, and the testnet deployer/operator
+   stays as-is on testnet. The repayment fee's 25 bps follows the
+   README/PROTOCOL simulation rule; the rest are the owner's approved defaults.
+4. **Enforcement fee is an owner-directed change from the README**: the README
+   charged no platform fee on waterfall enforcement; the owner directed 0.5%
+   of recoveries. Under the owner's collateral invariant it is charged to the
+   surrendering claim holder ON TOP of the recovery, from their own funds —
+   creditors are paid in full and the claim is extinguished in full. (An
+   earlier build deducted it from the recovery; the collateral rule
+   superseded that, and the change is recorded here rather than silently
+   folded in.)
+5. **Shortfall scope**: a terminal waterfall writes down only the claims it
+   attempted (seniors + caller). Claims junior to the caller are **not** written
+   off — they keep priority against any collateral the borrower later adds.
+6. **Staking parameters are fixed at vault creation** (factory remains manager
+   owner; no post-hoc tuning), and renewal requires zero locked stake.
+7. **One pending call** at a time (per the prototype rule), and a pending call is
+   auto-satisfied if direct repayments zero the surrendered claim's debt (the
+   escrowed instrument is then burned).
+8. **Fee-claim rank ties**: haircut slices carry the source claim's priority
+   rank, as directed. Within a rank, claims pay in creation order (a claim
+   before its own slices) rather than strict pro-rata — the closest simpler
+   rule, chosen because a caller's request is denominated against their own
+   claim; the deviation from pro-rata is disclosed here per the brief.
+9. **Servicing as a separate ledger**: the collateral invariant forbids taking
+   servicing out of claim payments or collateral, so servicing accrues as the
+   borrower's own obligation to the fee recipient and is collected
+   automatically inside the borrower's repayment/withdrawal/renewal
+   transactions. A waterfall does not collect it (the borrower isn't a party
+   to a lender's surrender); it survives claim settlement and write-off until the
+   borrower's next such transaction, and it blocks nothing but the borrower's
+   own exit transactions, where it is collected first.
+10. **Vault position stays account-based in v1**: tokenizing the borrower's
+    vault position was optional in the brief; the claim side carries the
+    transferability the design needs, and a position NFT is a documented
+    next step rather than half-built surface.
+
+## Remaining path to mainnet (none of this is done)
+
+**No external audit and no outside counsel are planned — the owner's direction
+is "We don't hire anyone."** That is stated plainly, not dressed up: the trust
+load is carried instead by the in-house route below and by conservative staged
+caps at launch. PROTOCOL.md's audit/legal gates are superseded by this
+direction; this file is the record of that change.
+
+1. Fund the testnet deployer → deploy to Sepolia → verify sources on Etherscan
+   Sepolia → run the acceptance gates from PROTOCOL.md against the live testnet
+   deployment. (The fuzz, invariant and formal layers PROTOCOL.md asked for as
+   future work now exist — see VERIFICATION.md.)
+2. **In-house security review** (the substitute for an external audit, per the
+   owner's direction): an operator-run review of the full codebase; heavy
+   Foundry fuzz + invariant testing on the waterfall/interest/shortfall
+   accounting (in the suite, always on); Halmos formal proofs of the core
+   properties, published in this repo (VERIFICATION.md) so anyone can re-run
+   and check them; adversarial token behavior (fee-on-transfer, callback,
+   reentrant tokens) kept out by the allowlist and reviewed as a class.
+3. Deploy `UniswapV3SwapAdapter` with verified mainnet router/quoter/WETH
+   addresses and per-token pool verification; integrate the real token registry
+   (actual USDC/WBTC/wrapped-SOL contracts and wrapper custody review).
+4. Real staking: validator operator architecture, withdrawal credentials,
+   beacon-state proofs for balances/rewards/penalties (PROTOCOL.md §8–9).
+5. **Enforceability**: the owner's framing governs — *"The code is the
+   enforceability opinion."* No outside counsel will opine on non-recourse
+   shortfall treatment, waterfall enforceability, lender licensing exposure,
+   or the "Pristine" name. What the protocol does is what the contracts do;
+   the published proofs are how anyone checks it.
+6. **Staged launch caps**: initial mainnet deployment, if it ever happens,
+   carries conservative per-vault and aggregate value caps, raised in stages
+   as the live system earns confidence — the caps, not a firm's letter, are
+   the risk control.
+7. Only then: a mainnet decision, made by a human, with real funds — out of
+   scope for this build.

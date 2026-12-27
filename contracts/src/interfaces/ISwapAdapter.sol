@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+/// @title ISwapAdapter — exact-output ETH -> loan-token swap boundary for Pristine.
+/// @notice The vault acquires EXACT amounts of a loan token, paying ETH collateral.
+///         No adapter output is ever used as a price oracle: nothing in Pristine reads
+///         a price to trigger enforcement, caps, or seizures. Quotes only bound how
+///         much ETH a voluntary repayment or a post-lockout waterfall call consumes,
+///         and every swap is bounded by a caller-supplied maximum ETH input.
+interface ISwapAdapter {
+    /// @notice Acquire exactly `amountOut` of `token`, delivered to the caller (the vault).
+    /// @dev Caller sends ETH with the call (msg.value >= required input). Any unspent ETH
+    ///      MUST be refunded to the caller in the same transaction.
+    /// @param token Loan-token address.
+    /// @param amountOut Exact token amount (smallest units) to acquire.
+    /// @param maxEthIn Maximum ETH the caller authorizes for this swap. Revert if exceeded.
+    /// @return ethSpent ETH actually consumed.
+    function swapExactEthForTokens(address token, uint256 amountOut, uint256 maxEthIn)
+        external
+        payable
+        returns (uint256 ethSpent);
+
+    /// @notice ETH required to acquire exactly `amountOut` of `token` (quote only).
+    function quoteEthForExactTokens(address token, uint256 amountOut) external view returns (uint256 ethRequired);
+
+    /// @notice Token amount acquirable by spending exactly `ethIn` ETH (quote only).
+    /// @dev Used ONLY by terminal shortfall settlement, where the remaining collateral
+    ///      cannot cover the next waterfall step in full.
+    function quoteTokensForExactEth(address token, uint256 ethIn) external view returns (uint256 tokensOut);
+
+    /// @notice Spend ALL ETH sent with the call to acquire as much `token` as possible,
+    ///         delivered to the caller. Used only by terminal shortfall settlement.
+    function swapExactInputEthForTokens(address token) external payable returns (uint256 tokensOut);
+}
