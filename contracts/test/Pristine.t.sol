@@ -134,7 +134,7 @@ contract PristineTest is Test {
     }
 
     function zeroServicing(PristineVault vault) internal {
-        factory.setVaultFees(payable(address(vault)), 50, 0, 25, 50, 1000, 50);
+        factory.setVaultFees(payable(address(vault)), 50, 0, 50, 50, 1000, 50);
     }
 
     // ---------------------------------------------------------------- tests
@@ -227,12 +227,12 @@ contract PristineTest is Test {
         vm.warp(block.timestamp + 365 days);
         // Claim: 100_000 principal + 10_000 interest (exact simple actual/365).
         assertEq(vault.debtOf(loanId), 110_000e6);
-        // Servicing (0.25%/yr) accrues separately, owed by the borrower to the
+        // Servicing (0.5%/yr) accrues separately, owed by the borrower to the
         // fee recipient — never part of the lender's claim.
-        assertEq(vault.servicingOwedOf(loanId), 250e6);
+        assertEq(vault.servicingOwedOf(loanId), 500e6);
 
         // Rounding: 3 units at 1bp for 1 day rounds UP to 1 unit of interest,
-        // and the 25bp servicing accrual likewise rounds up to 1 unit.
+        // and the 50bp servicing accrual likewise rounds up to 1 unit.
         PristineVault vault2 = makeVault(1 days, 7 days);
         uint256 tiny = makeLoan(lenderB, vault2, usdc, 3, 1);
         vm.warp(block.timestamp + 1 days);
@@ -243,7 +243,7 @@ contract PristineTest is Test {
     function testDirectRepayInterestFirstServicingAndFee() public {
         PristineVault vault = makeVault(1 days, 7 days);
         uint256 loanId = makeLoan(lenderA, vault, usdc, 100_000e6, 1000);
-        vm.warp(block.timestamp + 365 days); // interest = 10_000e6, servicing = 250e6
+        vm.warp(block.timestamp + 365 days); // interest = 10_000e6, servicing = 500e6
         usdc.mint(borrower, 200_000e6);
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
@@ -255,16 +255,16 @@ contract PristineTest is Test {
         // (10_000e6 accrued); principal untouched.
         assertEq(principalOf(vault, loanId), 100_000e6);
         assertEq(vault.debtOf(loanId), 106_000e6);
-        // The accrued servicing (250e6) was collected from the borrower in the
+        // The accrued servicing (500e6) was collected from the borrower in the
         // same transaction — the lender's claim is fully settled of it.
         assertEq(vault.servicingOwedOf(loanId), 0);
         // Lender received the payment in full — nothing is ever netted.
         assertEq(usdc.balanceOf(lenderA) - lenderBefore, 4_000e6);
-        // Fee recipient: 500e6 origination + 250e6 servicing + 10e6 repayment fee.
-        assertEq(usdc.balanceOf(feeRecipient), 760e6);
-        // Borrower: 100_000e6 proceeds + 200_000e6 minted - (250e6 servicing
-        // + 4_000e6 repayment + 10e6 repayment fee).
-        assertEq(usdc.balanceOf(borrower), 295_740e6);
+        // Fee recipient: 500e6 origination + 500e6 servicing + 20e6 repayment fee.
+        assertEq(usdc.balanceOf(feeRecipient), 1_020e6);
+        // Borrower: 100_000e6 proceeds + 200_000e6 minted - (500e6 servicing
+        // + 4_000e6 repayment + 20e6 repayment fee).
+        assertEq(usdc.balanceOf(borrower), 295_480e6);
     }
 
     function testDirectRepayJuniorMovesNoEth() public {
@@ -281,8 +281,8 @@ contract PristineTest is Test {
         assertEq(vault.debtOf(junior), 0);
         assertEq(vault.liquidEth(), ethBefore); // no collateral moved
         assertEq(wbtc.balanceOf(lenderB), 1e8);
-        // 500_000 origination (0.5% of 1e8 at acceptance) + 250_000 repayment fee.
-        assertEq(wbtc.balanceOf(feeRecipient), 750_000);
+        // 500_000 origination (0.5% of 1e8 at acceptance) + 500_000 repayment fee.
+        assertEq(wbtc.balanceOf(feeRecipient), 1_000_000);
     }
 
     function testCollateralRepayTargetsSeniorOnly() public {
@@ -302,8 +302,8 @@ contract PristineTest is Test {
         vm.prank(borrower);
         vault.repayCollateral(10_000e6, quote);
         assertEq(usdc.balanceOf(lenderA), 10_000e6);
-        // 250e6 origination on the senior loan + 25e6 repayment fee.
-        assertEq(usdc.balanceOf(feeRecipient), 275e6);
+        // 250e6 origination on the senior loan + 50e6 repayment fee.
+        assertEq(usdc.balanceOf(feeRecipient), 300e6);
         assertEq(vault.debtOf(senior), 40_000e6);
         assertEq(vault.debtOf(junior), 1e8); // junior untouched
         assertEq(vault.liquidEth(), 100 ether - quote); // exact ETH accounting
@@ -565,7 +565,7 @@ contract PristineTest is Test {
         // Claim: principal + interest only. Servicing is the borrower's
         // separate obligation to the fee recipient.
         assertEq(vault.debtOf(loanId), 110_000e6);
-        assertEq(vault.servicingOwedOf(loanId), 250e6);
+        assertEq(vault.servicingOwedOf(loanId), 500e6);
 
         usdc.mint(borrower, 200_000e6);
         vm.prank(borrower);
@@ -574,35 +574,57 @@ contract PristineTest is Test {
         uint256 lenderBefore = usdc.balanceOf(lenderA);
         vm.prank(borrower);
         vault.repayDirect(loanId, 10_100e6);
-        // The repayment collects the FULL accrued servicing (250e6) from the
+        // The repayment collects the FULL accrued servicing (500e6) from the
         // borrower automatically, plus the repayment fee
-        // ceil(10_100e6 * 25 / 10_000) = 25.25e6 — both to the one recipient.
+        // ceil(10_100e6 * 50 / 10_000) = 50.5e6 — both to the one recipient.
         // The claim payment itself goes to the lender untouched: 10_000e6
         // interest + 100e6 principal.
         assertEq(usdc.balanceOf(lenderA) - lenderBefore, 10_100e6);
-        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 275_250_000);
+        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 550_500_000);
         assertEq(vault.debtOf(loanId), 99_900e6);
         assertEq(vault.servicingOwedOf(loanId), 0);
     }
 
-    function testFeeParamsAdjustableBoundedAndRepointable() public {
+    function testFeeParamsBoundedRatchetedAndRepointable() public {
         PristineVault vault = makeVault(1 days, 7 days);
-        // Bounds are enforced.
-        vm.expectRevert("vault: origination fee too high");
-        factory.setVaultFees(payable(address(vault)), 501, 25, 25, 50, 1000, 50);
-        vm.expectRevert("vault: enforcement fee too high");
-        factory.setVaultFees(payable(address(vault)), 50, 25, 25, 1001, 1000, 50);
-        vm.expectRevert("vault: staking spread too high");
-        factory.setVaultFees(payable(address(vault)), 50, 25, 25, 50, 5001, 50);
-        vm.expectRevert("vault: transfer fee too high");
-        factory.setVaultFees(payable(address(vault)), 50, 25, 25, 50, 1000, 1001);
+        // Initialization: a fresh vault starts exactly AT the hard maximums —
+        // 0.5% for every fee, 10% for the staking spread — and the maximums
+        // ARE the initial values. Vault creation takes no fee input, so a
+        // vault can never be initialized above its maximums.
+        assertEq(vault.originationFeeBps(), 50);
+        assertEq(vault.servicingFeeBps(), 50);
+        assertEq(vault.repaymentFeeBps(), 50);
+        assertEq(vault.enforcementFeeBps(), 50);
+        assertEq(vault.stakingSpreadBps(), 1_000);
+        assertEq(vault.transferFeeBps(), 50);
+        assertEq(vault.originationFeeBps(), vault.MAX_ORIGINATION_BPS());
+        assertEq(vault.servicingFeeBps(), vault.MAX_SERVICING_BPS());
+        assertEq(vault.repaymentFeeBps(), vault.MAX_REPAYMENT_BPS());
+        assertEq(vault.enforcementFeeBps(), vault.MAX_ENFORCEMENT_BPS());
+        assertEq(vault.stakingSpreadBps(), vault.MAX_STAKING_SPREAD_BPS());
+        assertEq(vault.transferFeeBps(), vault.MAX_TRANSFER_FEE_BPS());
+
+        // Above a maximum reverts (on a fresh vault current == maximum, so
+        // each of these is simultaneously an over-max and a raise attempt).
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 51, 50, 50, 50, 1000, 50);
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 50, 51, 50, 50, 1000, 50);
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 50, 50, 51, 50, 1000, 50);
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 50, 50, 50, 51, 1000, 50);
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 50, 50, 50, 50, 1001, 50);
+        vm.expectRevert("vault: fee above maximum");
+        factory.setVaultFees(payable(address(vault)), 50, 50, 50, 50, 1000, 51);
         // Only the factory owner (admin path) can change them.
         vm.prank(stranger);
         vm.expectRevert();
-        factory.setVaultFees(payable(address(vault)), 50, 25, 25, 50, 1000, 50);
+        factory.setVaultFees(payable(address(vault)), 50, 50, 50, 50, 1000, 50);
 
-        // Raise the repayment fee to 1% and see it applied.
-        factory.setVaultFees(payable(address(vault)), 50, 25, 100, 50, 1000, 50);
+        // Lower the repayment fee to 0.25% and see it applied.
+        factory.setVaultFees(payable(address(vault)), 50, 50, 25, 50, 1000, 50);
         uint256 loanId = makeLoan(lenderA, vault, usdc, 10_000e6, 0);
         usdc.mint(borrower, 20_000e6);
         vm.prank(borrower);
@@ -610,14 +632,61 @@ contract PristineTest is Test {
         uint256 feeBefore = usdc.balanceOf(feeRecipient);
         vm.prank(borrower);
         vault.repayDirect(loanId, 1_000e6);
-        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 10e6); // 1% of 1_000e6
+        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 2_500_000); // 0.25% of 1_000e6
 
         // Repoint the single recipient: the next origination fee lands there.
         address newRecipient = address(0xBEEF);
         factory.setVaultFeeRecipient(payable(address(vault)), newRecipient);
         makeLoan(lenderB, vault, usdc, 10_000e6, 0);
         assertEq(usdc.balanceOf(newRecipient), 50e6); // 0.5% of 10_000e6
-        assertEq(usdc.balanceOf(feeRecipient), feeBefore + 10e6); // nothing new here
+        assertEq(usdc.balanceOf(feeRecipient), feeBefore + 2_500_000); // nothing new here
+    }
+
+    /// @notice The fee ratchet, exhaustively: every fee can be lowered
+    ///         (including to zero) and no fee can ever be raised — not above
+    ///         its maximum, and not back up after a lowering.
+    function testFeeRatchetDownwardOnly() public {
+        PristineVault vault = makeVault(1 days, 7 days);
+        address payable v = payable(address(vault));
+
+        // Lowering every fee works.
+        factory.setVaultFees(v, 25, 25, 25, 25, 500, 25);
+        assertEq(vault.originationFeeBps(), 25);
+        assertEq(vault.servicingFeeBps(), 25);
+        assertEq(vault.repaymentFeeBps(), 25);
+        assertEq(vault.enforcementFeeBps(), 25);
+        assertEq(vault.stakingSpreadBps(), 500);
+        assertEq(vault.transferFeeBps(), 25);
+
+        // Raising any single fee back up reverts, one by one.
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 50, 25, 25, 25, 500, 25);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 25, 50, 25, 25, 500, 25);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 25, 25, 50, 25, 500, 25);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 25, 25, 25, 50, 500, 25);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 25, 25, 25, 25, 1000, 25);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 25, 25, 25, 25, 500, 50);
+
+        // Even a one-bp raise reverts.
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 26, 25, 25, 25, 500, 25);
+
+        // Re-setting the current values is allowed (a no-op, not a raise).
+        factory.setVaultFees(v, 25, 25, 25, 25, 500, 25);
+
+        // Lowering all the way to zero works — and then nothing can come back.
+        factory.setVaultFees(v, 0, 0, 0, 0, 0, 0);
+        assertEq(vault.originationFeeBps(), 0);
+        assertEq(vault.stakingSpreadBps(), 0);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 1, 0, 0, 0, 0, 0);
+        vm.expectRevert("vault: fee can only decrease");
+        factory.setVaultFees(v, 0, 0, 0, 0, 0, 1);
     }
 
     /// @notice The whole stack, one scenario family, one address: origination,
@@ -629,18 +698,18 @@ contract PristineTest is Test {
         uint256 loanId = makeLoan(lenderA, vaultA, usdc, 100_000e6, 1000);
         assertEq(usdc.balanceOf(feeRecipient), 500e6); // origination 0.5%
         deposit(vaultA, 100 ether);
-        vm.warp(block.timestamp + 365 days); // interest 10_000e6, servicing 250e6
+        vm.warp(block.timestamp + 365 days); // interest 10_000e6, servicing 500e6
         usdc.mint(borrower, 50_000e6);
         vm.prank(borrower);
         usdc.approve(address(vaultA), type(uint256).max);
         vm.prank(borrower);
-        vaultA.repayDirect(loanId, 10_100e6); // +250e6 servicing collected, +25.25e6 repay fee
-        assertEq(usdc.balanceOf(feeRecipient), 775_250_000);
+        vaultA.repayDirect(loanId, 10_100e6); // +500e6 servicing collected, +50.5e6 repay fee
+        assertEq(usdc.balanceOf(feeRecipient), 1_050_500_000);
         // Waterfall the rest (99_900e6 due): the claim is paid IN FULL and the
         // enforcement fee ceil(99_900e6 * 50 / 10_000) = 499.5e6 is pulled
         // from the caller (the lender) on top, into the same pile.
         surrenderMaxEth(vaultA, lenderA, loanId, 0, 1_000 ether);
-        assertEq(usdc.balanceOf(feeRecipient), 1_274_750_000);
+        assertEq(usdc.balanceOf(feeRecipient), 1_550_000_000);
         // Lender's total take: 10_100e6 direct + 99_900e6 via the waterfall,
         // minus the 499.5e6 enforcement fee it paid from its own funds.
         assertEq(usdc.balanceOf(lenderA), 109_500_500_000);
@@ -662,6 +731,6 @@ contract PristineTest is Test {
         vm.prank(borrower);
         vaultB.completeStakeExit(0);
         assertEq(feeRecipient.balance, 0.096 ether); // 10% of 0.96 ETH, in ETH
-        assertEq(usdc.balanceOf(feeRecipient), 1_274_750_000); // unchanged by vault B
+        assertEq(usdc.balanceOf(feeRecipient), 1_550_000_000); // unchanged by vault B
     }
 }

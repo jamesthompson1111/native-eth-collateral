@@ -72,8 +72,13 @@ contract PristineVault is ERC721, ReentrancyGuard {
     uint256 public constant DEFAULT_LOCKOUT = 5 * 365 days;
 
     // ------------------------------------------------------------- fee stack
-    // Adjustable protocol parameters (owner-set via the factory, hard bounds
-    // below). ALL fees route to the single `feeRecipient`. See REALITY.md.
+    // Protocol fee policy (owner-directed, Dec 26, 2026): every fee starts at
+    // its hard maximum — 0.5% across the board, staking spread 10% — and the
+    // dial only turns DOWN. `setFeeParams` is a one-way ratchet: a fee can be
+    // lowered (to zero) but can never be raised, not even back toward its
+    // starting value. The MAX_* constants below are therefore both the
+    // initial values and the permanent ceilings. ALL fees route to the single
+    // `feeRecipient`. See REALITY.md.
     /// @notice Origination fee (bps of principal), paid by the borrower in the
     ///         loan currency from the borrower's own funds at acceptance.
     uint256 public originationFeeBps = 50; // 0.5%
@@ -82,10 +87,10 @@ contract PristineVault is ERC721, ReentrancyGuard {
     ///         a per-claim ledger and is collected automatically inside the
     ///         borrower's repayment / withdrawal / renewal transactions. It is
     ///         never part of a lender's claim and never netted from collateral.
-    uint256 public servicingFeeBps = 25; // 0.25%/yr
+    uint256 public servicingFeeBps = 50; // 0.5%/yr
     /// @notice Voluntary repayment fee (bps of the amount repaid), paid by the
     ///         borrower on top, in the loan currency (README rule).
-    uint256 public repaymentFeeBps = 25; // 0.25%
+    uint256 public repaymentFeeBps = 50; // 0.5%
     /// @notice Enforcement fee (bps of amounts recovered through the waterfall),
     ///         paid by the CALLING claim holder on top of the recovery, from the
     ///         caller's own funds in each recovered claim's currency. Creditors
@@ -98,12 +103,12 @@ contract PristineVault is ERC721, ReentrancyGuard {
     ///         minted to the fee recipient as a fee claim at the same rank.
     uint256 public transferFeeBps = 50; // 0.5%
 
-    uint256 public constant MAX_ORIGINATION_BPS = 500; // 5%
-    uint256 public constant MAX_SERVICING_BPS = 500; // 5%/yr
-    uint256 public constant MAX_REPAYMENT_BPS = 500; // 5%
-    uint256 public constant MAX_ENFORCEMENT_BPS = 1_000; // 10%
-    uint256 public constant MAX_STAKING_SPREAD_BPS = 5_000; // 50%
-    uint256 public constant MAX_TRANSFER_FEE_BPS = 1_000; // 10%
+    uint256 public constant MAX_ORIGINATION_BPS = 50; // 0.5% — also the initial value
+    uint256 public constant MAX_SERVICING_BPS = 50; // 0.5%/yr — also the initial value
+    uint256 public constant MAX_REPAYMENT_BPS = 50; // 0.5% — also the initial value
+    uint256 public constant MAX_ENFORCEMENT_BPS = 50; // 0.5% — also the initial value
+    uint256 public constant MAX_STAKING_SPREAD_BPS = 1_000; // 10% — also the initial value
+    uint256 public constant MAX_TRANSFER_FEE_BPS = 50; // 0.5% — also the initial value
 
     address public immutable borrower;
     /// @notice The protocol's SINGLE fee recipient: every fee, in every
@@ -234,9 +239,14 @@ contract PristineVault is ERC721, ReentrancyGuard {
         emit TokenAllowed(token, allowed);
     }
 
-    /// @notice Adjust the fee stack within hard bounds. Changes apply
-    ///         prospectively: interest/servicing accruals checkpoint under the
-    ///         rate in force at each accrual touch (disclosed in REALITY.md).
+    /// @notice Lower the fee stack. DOWNWARD-ONLY RATCHET (fee policy,
+    ///         Dec 26, 2026): every new value must be at or below BOTH its
+    ///         hard maximum (the MAX_* constants, which are also the initial
+    ///         values) and its current value — a fee can be lowered or left
+    ///         unchanged, never raised, not even back up after a lowering.
+    ///         Changes apply prospectively: interest/servicing accruals
+    ///         checkpoint under the rate in force at each accrual touch
+    ///         (disclosed in REALITY.md).
     function setFeeParams(
         uint256 originationBps,
         uint256 servicingBps,
@@ -245,12 +255,12 @@ contract PristineVault is ERC721, ReentrancyGuard {
         uint256 stakingSpreadBps_,
         uint256 transferBps
     ) external onlyAdmin {
-        require(originationBps <= MAX_ORIGINATION_BPS, "vault: origination fee too high");
-        require(servicingBps <= MAX_SERVICING_BPS, "vault: servicing fee too high");
-        require(repaymentBps <= MAX_REPAYMENT_BPS, "vault: repayment fee too high");
-        require(enforcementBps <= MAX_ENFORCEMENT_BPS, "vault: enforcement fee too high");
-        require(stakingSpreadBps_ <= MAX_STAKING_SPREAD_BPS, "vault: staking spread too high");
-        require(transferBps <= MAX_TRANSFER_FEE_BPS, "vault: transfer fee too high");
+        _ratchetFee(originationBps, originationFeeBps, MAX_ORIGINATION_BPS);
+        _ratchetFee(servicingBps, servicingFeeBps, MAX_SERVICING_BPS);
+        _ratchetFee(repaymentBps, repaymentFeeBps, MAX_REPAYMENT_BPS);
+        _ratchetFee(enforcementBps, enforcementFeeBps, MAX_ENFORCEMENT_BPS);
+        _ratchetFee(stakingSpreadBps_, stakingSpreadBps, MAX_STAKING_SPREAD_BPS);
+        _ratchetFee(transferBps, transferFeeBps, MAX_TRANSFER_FEE_BPS);
         originationFeeBps = originationBps;
         servicingFeeBps = servicingBps;
         repaymentFeeBps = repaymentBps;
@@ -258,6 +268,13 @@ contract PristineVault is ERC721, ReentrancyGuard {
         stakingSpreadBps = stakingSpreadBps_;
         transferFeeBps = transferBps;
         emit FeeParamsUpdated(originationBps, servicingBps, repaymentBps, enforcementBps, stakingSpreadBps_, transferBps);
+    }
+
+    /// @dev The fee ratchet, applied per fee: the new value must respect the
+    ///      hard maximum AND the downward-only rule against the current value.
+    function _ratchetFee(uint256 next, uint256 current, uint256 cap) internal pure {
+        require(next <= cap, "vault: fee above maximum");
+        require(next <= current, "vault: fee can only decrease");
     }
 
     /// @notice Repoint the single fee recipient for the whole protocol.

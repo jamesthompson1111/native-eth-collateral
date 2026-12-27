@@ -183,7 +183,7 @@ them; live Sepolia runs have not.
   by anyone and funded atomically only on explicit borrower acceptance; **no
   origination LTV cap**; priority strictly by acceptance order, never reset;
   simple actual/365 interest rounded up per accrual, applied interest-first;
-  0.25% voluntary-repayment fee in the loan currency, paid by the borrower on
+  0.5% voluntary-repayment fee in the loan currency, paid by the borrower on
   top; direct repayment of any creditor; collateral-funded repayment of the
   senior creditor only, via exact-output swaps bounded by a caller-set maximum
   ETH input; a five-year (parameterized) enforcement lockout from vault opening
@@ -251,25 +251,38 @@ them; live Sepolia runs have not.
   vault position itself is NOT tokenized in v1 — vaults stay account-based;
   a vault-position NFT is a documented next step, not a silent omission.
 - **Contract sizing** — the vault is feature-dense; creation is split so every
-  contract fits EIP-170 with margin: the factory (2.2 KB runtime) deploys a
-  VaultDeployer (24.0 KB) which creates vaults (21.9 KB) and per-vault
-  staking managers as EIP-1167 clones of one shared implementation
-  (identical code, per-vault storage).
+  contract fits EIP-170 with margin: the factory (2,297 B runtime) deploys a
+  VaultDeployer (24,186 B — 390 B under the limit) which creates vaults
+  (22,104 B) and per-vault staking managers as EIP-1167 clones of one shared
+  implementation (identical code, per-vault storage). (The Dec 26 fee-ratchet
+  change initially pushed the VaultDeployer 404 B OVER the limit with inline
+  per-fee revert strings; the checks were factored into a single shared
+  `_ratchetFee` helper, which brought the vault below even its pre-change
+  size.)
 - **PristineFactory** — creates vaults + staking managers; its owner is the vaults'
   admin for the token allowlist only. The admin cannot move funds.
-- **Fee stack** — six protocol fees, all adjustable parameters (set at vault
-  creation, changeable afterwards by the protocol owner through the factory,
-  each with a hard on-chain bound), and **all routed to a single `feeRecipient`
-  address** — every currency alike ("all eth to one address"). On Sepolia the
-  recipient is the deployer/operator; it is a parameter the owner can repoint
-  at any time. Every fee executes automatically inside its triggering
-  transaction — no admin collection calls, no manual claiming, no off-chain
-  steps. Defaults:
-  - *Origination* — 0.5% of principal (bound: 5%), paid by the BORROWER in the
+- **Fee stack** — six protocol fees, and **all routed to a single
+  `feeRecipient` address** — every currency alike ("all eth to one address").
+  On Sepolia the recipient is the deployer/operator; it is a parameter the
+  owner can repoint at any time. Every fee executes automatically inside its
+  triggering transaction — no admin collection calls, no manual claiming, no
+  off-chain steps. **Fee policy (owner-directed, Dec 26, 2026): every fee is
+  0.5% and the staking spread is 10%. Those values are BOTH the initial
+  values every vault starts with AND the hard on-chain maximums — and the
+  dial only turns down: `setFeeParams` is a one-way ratchet, so a fee can be
+  lowered (to zero) by the protocol owner through the factory but can never
+  be raised, not even back up after a lowering. Fees can never go up.**
+  (This supersedes the original loose bounds — 5%/5%/5%/10%/50%/10% — and
+  raises the servicing and repayment defaults from 0.25% to 0.5%.) The
+  already-deployed Sepolia contracts predate this policy and keep their
+  creation-time code and settings (0.25%/yr servicing, 0.25% repayment, the
+  old bounds, two-way setters); nothing was redeployed, and the new policy
+  governs all future deployments. Values:
+  - *Origination* — 0.5% of principal (hard maximum 0.5%), paid by the BORROWER in the
     loan currency from the borrower's own funds in the acceptance transaction.
     The lender disburses the full principal and the borrower receives it in
     full; the fee is a separate pull, never netted from proceeds.
-  - *Servicing* — 0.25% per year on outstanding principal (bound: 5%/yr),
+  - *Servicing* — 0.5% per year on outstanding principal (hard maximum 0.5%/yr),
     accruing on its own clock (same actual/365, rounded up) into a per-claim
     ledger owed by the borrower to the fee recipient. It is **never part of a
     lender's claim** and is never taken out of any payment: it is collected
@@ -277,12 +290,12 @@ them; live Sepolia runs have not.
     renewal transactions. Claim payments apply interest → principal.
     Parameter changes apply prospectively: accruals checkpoint under the old
     rate first.
-  - *Repayment* — 0.25% in the loan currency (bound: 5%) on voluntary
+  - *Repayment* — 0.5% in the loan currency (hard maximum 0.5%) on voluntary
     repayments, both paths, paid by the borrower ON TOP (the README rule,
     parameterized). On the collateral-funded path, collateral buys the claim
     amount only; the fee is pulled from the borrower's own tokens.
-  - *Enforcement* — 0.5% of amounts recovered through the waterfall (bound:
-    10%), paid by the SURRENDERING claim holder ON TOP of the recovery, from
+  - *Enforcement* — 0.5% of amounts recovered through the waterfall (hard
+    maximum 0.5%), paid by the SURRENDERING claim holder ON TOP of the recovery, from
     the surrendering holder's own funds in each recovered claim's currency.
     Creditors always receive their claims in full; the fee cannot shrink what
     a creditor is owed or jump the queue, and if the surrendering holder
@@ -292,13 +305,13 @@ them; live Sepolia runs have not.
     charged zero here — this fee is a deliberate, owner-directed change,
     disclosed as such.** An earlier build deducted it from recoveries; the
     owner's collateral rule below superseded that.
-  - *Staking spread* — 10% of staking rewards (bound: 50%), taken only out of
+  - *Staking spread* — 10% of staking rewards (hard maximum 10%), taken only out of
     reward YIELD at exit completion, never out of staked principal. If the
     forward to the recipient fails, the ETH stays in the vault as collateral
     and a `FeeForwardFailed` event is emitted — a failed fee transfer can
     never brick an exit or a pending call.
-  - *Transfer haircut* — 0.5% of a claim's outstanding balance (bound: 10%)
-    on every claim-NFT transfer, taken as a slice of the claim itself and
+  - *Transfer haircut* — 0.5% of a claim's outstanding balance (hard maximum
+    0.5%) on every claim-NFT transfer, taken as a slice of the claim itself and
     minted to the fee recipient as a fee claim at the same rank (see the
     claims bullet above). No cash moves at transfer time.
 - **THE COLLATERAL INVARIANT (named design invariant, owner-directed): "fees
@@ -323,7 +336,7 @@ them; live Sepolia runs have not.
   through the factory exactly like the fee parameters, so it tracks measured
   pool depth. It is inert until `wsolToken` is configured with the canonical
   wSOL address. Covered by `test/PristineWsolCap.t.sol` (6 tests).
-- **Tests & verification** — 55 offline Foundry tests (unit/acceptance, ERC-721
+- **Tests & verification** — 56 offline Foundry tests (unit/acceptance, ERC-721
   claims, agent-wallet, wSOL cap, fuzz, invariant) covering every behavior
   above with exact amounts, 8 mainnet fork tests against the canonical
   Uniswap contracts (below), plus a Halmos formal-verification layer over the
@@ -407,8 +420,10 @@ them; live Sepolia runs have not.
    `feeRecipient` and operator address — that is where all protocol fees are
    meant to land at mainnet. This is documentation of intent only: the Sepolia
    deployment configuration is unchanged, and the testnet deployer/operator
-   stays as-is on testnet. The repayment fee's 25 bps follows the
-   README/PROTOCOL simulation rule; the rest are the owner's approved defaults.
+   stays as-is on testnet. Fee levels were revised by the owner on Dec 26,
+   2026: all fees 0.5% and the staking spread 10%, as both initial values and
+   hard maximums, adjustable downward only (see the fee-stack bullet above);
+   the deployed Sepolia contracts keep their original settings.
 4. **Enforcement fee is an owner-directed change from the README**: the README
    charged no platform fee on waterfall enforcement; the owner directed 0.5%
    of recoveries. Under the owner's collateral invariant it is charged to the

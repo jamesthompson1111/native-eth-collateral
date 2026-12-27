@@ -8,16 +8,16 @@ below plus conservative staged caps at any launch.
 ## Reproduce everything
 
 ```bash
-forge test            # layer 1: unit + fuzz + invariant (55 tests; fork suite skips)
+forge test            # layer 1: unit + fuzz + invariant (56 tests; fork suite skips)
 MAINNET_RPC_URL=https://eth.drpc.org \
   forge test --match-contract UniswapForkTest   # layer 1b: mainnet fork tests (8)
 script/verify.sh      # layers 1 + 2 (adds the Halmos formal proofs)
 pip install halmos    # the open-source prover used for layer 2
 ```
 
-## Layer 1 — Foundry (all passing, 55/55 offline)
+## Layer 1 — Foundry (all passing, 56/56 offline)
 
-- **Unit / acceptance** (`test/Pristine.t.sol`, 22 tests): every protocol rule
+- **Unit / acceptance** (`test/Pristine.t.sol`, 23 tests): every protocol rule
   end-to-end, exact amounts — including surrender refusal before the lockout
   (safe and plain transfers to the vault), surrender-driven waterfalls,
   pending surrenders against staked collateral with escrowed NFTs, and

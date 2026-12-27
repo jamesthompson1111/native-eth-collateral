@@ -42,7 +42,7 @@ contract PristineSymbolicTest is Test {
         address v = factory.createVault(borrower, lockout, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
-        if (zeroServicing) factory.setVaultFees(payable(v), 50, 0, 25, 50, 1000, 50);
+        if (zeroServicing) factory.setVaultFees(payable(v), 50, 0, 50, 50, 1000, 50);
     }
 
     function makeLoan(PristineVault vault, address lender, uint256 principal, uint256 rateBps)
@@ -263,7 +263,7 @@ contract PristineSymbolicTest is Test {
         uint256 loanId = makeLoan(vault, lenderA, principal, rateBps);
         vm.warp(block.timestamp + elapsed);
         uint256 interest = ceilDiv(principal * rateBps * elapsed, 10_000 * 365 days);
-        uint256 servicing = ceilDiv(principal * 25 * elapsed, 10_000 * 365 days);
+        uint256 servicing = ceilDiv(principal * 50 * elapsed, 10_000 * 365 days);
         assertEq(vault.debtOf(loanId), principal + interest);
         assertEq(vault.servicingOwedOf(loanId), servicing);
     }

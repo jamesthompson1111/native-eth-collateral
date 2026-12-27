@@ -104,7 +104,7 @@ contract PristineHandler is Test {
         uint256 due = vault.debtOf(id);
         uint256 pay = bound(fracBps, 1, 10_000) * due / 10_000;
         if (pay == 0) pay = 1;
-        uint256 fee = (pay * 25 + 9_999) / 10_000; // repaymentFeeBps default 25
+        uint256 fee = (pay * 50 + 9_999) / 10_000; // repaymentFeeBps default 50
         uint256 servicing = vault.servicingOwedOf(id); // collected in full on any repayment
         usdc.mint(borrower, pay + fee + servicing);
         totalMinted += pay + fee + servicing;
@@ -123,7 +123,7 @@ contract PristineHandler is Test {
         if (pay == 0) pay = 1;
         // Collateral now buys the claim amount only; the borrower covers the
         // repayment fee and the senior claim's accrued servicing from own funds.
-        uint256 fee = (pay * 25 + 9_999) / 10_000;
+        uint256 fee = (pay * 50 + 9_999) / 10_000;
         uint256 servicing = vault.servicingOwedOf(sid);
         usdc.mint(borrower, fee + servicing);
         totalMinted += fee + servicing;

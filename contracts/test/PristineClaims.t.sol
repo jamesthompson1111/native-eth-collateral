@@ -34,7 +34,7 @@ contract PristineClaimsTest is Test {
         address v = factory.createVault(borrower, 1 days, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
-        if (zeroServicing_) factory.setVaultFees(payable(v), 50, 0, 25, 50, 1000, 50);
+        if (zeroServicing_) factory.setVaultFees(payable(v), 50, 0, 50, 50, 1000, 50);
     }
 
     function makeLoan(PristineVault vault, address lender, uint256 principal, uint256 rateBps)
@@ -187,7 +187,7 @@ contract PristineClaimsTest is Test {
         vm.prank(borrower);
         vault.repayDirect(slice, 500e6);
         // 500e6 claim payment + the repayment fee on it, both to the recipient.
-        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 500e6 + 1_250_000);
+        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 500e6 + 2_500_000);
         assertEq(vault.debtOf(slice), 0);
     }
 

@@ -53,7 +53,8 @@ contract PristineFactory is Ownable {
         PristineVault(vault).setAllowedToken(token, allowed);
     }
 
-    /// @notice Adjust a vault's fee stack (bounded inside the vault).
+    /// @notice Lower a vault's fee stack (hard maximums + downward-only
+    ///         ratchet enforced inside the vault; fees can never be raised).
     function setVaultFees(
         address payable vault,
         uint256 originationBps,
