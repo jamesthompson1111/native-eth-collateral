@@ -36,8 +36,9 @@ contract Deploy is Script {
         wsol.mint(address(adapter), 10_000_000e9);
 
         PristineFactory factory = new PristineFactory(deployer, adapter);
-        // Production-shaped lockout: five calendar years (PristineVault.DEFAULT_LOCKOUT).
-        address vaultAddr = factory.createVault(deployer, 5 * 365 days, 300, 7 days);
+        // No vault-wide lockout (superseded Dec 26, 2026): the lockout is a
+        // priced term of each borrower-posted offer, in years.
+        address vaultAddr = factory.createVault(deployer, 300, 7 days);
         factory.setVaultToken(payable(vaultAddr), address(usdc), true);
         factory.setVaultToken(payable(vaultAddr), address(wbtc), true);
         factory.setVaultToken(payable(vaultAddr), address(wsol), true);

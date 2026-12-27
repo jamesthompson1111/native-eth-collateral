@@ -24,7 +24,7 @@ REALITY.md. Verification status lives in `VERIFICATION.md`.
 - `src/adapters/MockSwapAdapter.sol` — deterministic test adapter (deployed on Sepolia).
 - `src/adapters/UniswapV3SwapAdapter.sol` — production-path adapter (implemented, not deployed; LP work on hold — see REALITY.md).
 - `src/tokens/TestToken.sol` — labeled Sepolia stand-ins for USDC/WBTC/WSOL.
-- `test/Pristine.t.sol` — 22 end-to-end tests. `test/PristineClaims.t.sol` —
+- `test/Pristine.t.sol` — 30 end-to-end tests. `test/PristineClaims.t.sol` —
   13 claim-NFT tests. `test/PristineAgents.t.sol` — 4 agent-wallet tests
   (incl. mocks). `test/PristineFuzz.t.sol` — fuzz properties.
   `test/PristineInvariant.t.sol` — stateful invariants.

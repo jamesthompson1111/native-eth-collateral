@@ -85,7 +85,7 @@ contract PristineAgentsTest is Test {
     }
 
     function makeVault(address borrower_) internal returns (PristineVault vault) {
-        address v = factory.createVault(borrower_, 1 days, 300, 7 days);
+        address v = factory.createVault(borrower_, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
     }
@@ -97,24 +97,24 @@ contract PristineAgentsTest is Test {
         MockAgentWallet wallet = new MockAgentWallet(agent);
         PristineVault vault = makeVault(borrower);
 
-        // The wallet funds and proposes the loan, driven by its agent EOA.
+        // The BORROWER posts the terms (borrower-set terms, Jim's rule);
+        // the wallet's only action is FUNDING them, driven by its agent EOA.
+        vm.prank(borrower);
+        uint256 offerId = vault.proposeOffer(address(usdc), 50_000e6, 0, 0, block.timestamp + 30 days);
         usdc.mint(address(wallet), 50_000e6);
         vm.prank(agent);
         wallet.execute(address(usdc), 0, abi.encodeCall(usdc.approve, (address(vault), type(uint256).max)));
-        vm.prank(agent);
-        bytes memory ret = wallet.execute(
-            address(vault), 0, abi.encodeCall(PristineVault.proposeOffer, (address(usdc), 50_000e6, uint256(0), block.timestamp + 30 days))
-        );
-        uint256 offerId = abi.decode(ret, (uint256));
 
-        // Borrower accepts (fee funded the standard way); the claim NFT is
-        // minted to the WALLET, a contract — no EOA anywhere in the chain.
+        // The borrower pre-funds its origination fee the standard way; the
+        // wallet funds the offer and the claim NFT is minted to the WALLET,
+        // a contract — no EOA anywhere in the funding chain.
         uint256 fee = 250e6;
         usdc.mint(borrower, fee);
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(borrower);
-        uint256 loanId = vault.acceptOffer(offerId);
+        vm.prank(agent);
+        bytes memory ret = wallet.execute(address(vault), 0, abi.encodeCall(PristineVault.fundOffer, (offerId)));
+        uint256 loanId = abi.decode(ret, (uint256));
         assertEq(vault.holderOf(loanId), address(wallet));
 
         // The wallet safe-transfers the claim to an EOA lender: the receiver
@@ -148,20 +148,25 @@ contract PristineAgentsTest is Test {
         wallet.execute(address(vault), 10 ether, abi.encodeCall(PristineVault.deposit, ()));
         assertEq(vault.liquidEth(), 10 ether);
 
-        // An EOA lender proposes; the wallet accepts (paying its origination
-        // fee from its own token balance) and later repays — all via execute.
-        usdc.mint(lenderA, 20_000e6);
-        vm.prank(lenderA);
-        usdc.approve(address(vault), type(uint256).max);
-        vm.prank(lenderA);
-        uint256 offerId = vault.proposeOffer(address(usdc), 20_000e6, 0, block.timestamp + 30 days);
-
+        // The wallet (the borrower) POSTS its terms via execute; an EOA
+        // lender funds them unchanged; the wallet later repays — the
+        // origination fee comes from the wallet's own token balance.
         usdc.mint(address(wallet), 100e6); // origination fee funds
         vm.prank(agent);
         wallet.execute(address(usdc), 0, abi.encodeCall(usdc.approve, (address(vault), type(uint256).max)));
         vm.prank(agent);
-        bytes memory ret = wallet.execute(address(vault), 0, abi.encodeCall(PristineVault.acceptOffer, (offerId)));
-        uint256 loanId = abi.decode(ret, (uint256));
+        bytes memory ret = wallet.execute(
+            address(vault),
+            0,
+            abi.encodeCall(PristineVault.proposeOffer, (address(usdc), 20_000e6, uint256(0), uint256(0), block.timestamp + 30 days))
+        );
+        uint256 offerId = abi.decode(ret, (uint256));
+
+        usdc.mint(lenderA, 20_000e6);
+        vm.prank(lenderA);
+        usdc.approve(address(vault), type(uint256).max);
+        vm.prank(lenderA);
+        uint256 loanId = vault.fundOffer(offerId);
         assertEq(vault.debtOf(loanId), 20_000e6);
         assertEq(vault.holderOf(loanId), lenderA);
         assertEq(usdc.balanceOf(address(wallet)), 20_000e6); // full proceeds
@@ -173,7 +178,7 @@ contract PristineAgentsTest is Test {
         assertEq(usdc.balanceOf(lenderA), 20_000e6);
     }
 
-    function testPermitAcceptanceSingleTransaction() public {
+    function testPermitFundingSingleTransaction() public {
         TestTokenPermit pusd = new TestTokenPermit("Pristine Permit USDC", "pUSDC", 6);
         adapter.setRate(address(pusd), 5e26);
         pusd.mint(address(adapter), 100_000_000e6);
@@ -181,16 +186,17 @@ contract PristineAgentsTest is Test {
         (address lender, uint256 lenderKey) = makeAddrAndKey("permitLender");
         uint256 borrowerKey = 0xB0B5;
         address borrowerFromKey = vm.addr(borrowerKey);
-        address v = factory.createVault(borrowerFromKey, 1 days, 300, 7 days);
+        address v = factory.createVault(borrowerFromKey, 300, 7 days);
         PristineVault vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(pusd), true);
 
         pusd.mint(lender, 30_000e6);
-        vm.prank(lender);
-        uint256 offerId = vault.proposeOffer(address(pusd), 30_000e6, 0, block.timestamp + 30 days);
+        // The borrower posts the terms; the lender only funds them.
+        vm.prank(borrowerFromKey);
+        uint256 offerId = vault.proposeOffer(address(pusd), 30_000e6, 0, 0, block.timestamp + 30 days);
 
         uint256 deadline = block.timestamp + 1 days;
-        // Lender permit: allowance for the full disbursement.
+        // Funder permit: allowance for the full disbursement.
         bytes32 lenderDigest = _permitDigest(pusd, lender, address(vault), 30_000e6, deadline);
         (uint8 lv, bytes32 lr, bytes32 ls) = vm.sign(lenderKey, lenderDigest);
         // Borrower permit: allowance for the origination fee (150e6).
@@ -198,9 +204,9 @@ contract PristineAgentsTest is Test {
         (uint8 bv, bytes32 br, bytes32 bs) = vm.sign(borrowerKey, borrowerDigest);
 
         // NO approve() was ever called on this token. One transaction funds all.
-        vm.prank(borrowerFromKey);
-        uint256 loanId = vault.acceptOfferWithPermits(
+        uint256 loanId = vault.fundOfferWithPermits(
             offerId,
+            lender,
             PristineVault.PermitArgs({value: 30_000e6, deadline: deadline, v: lv, r: lr, s: ls}),
             PristineVault.PermitArgs({value: 150e6, deadline: deadline, v: bv, r: br, s: bs})
         );

@@ -30,13 +30,12 @@ contract VaultDeployer {
         address feeRecipient,
         address admin,
         ISwapAdapter swapAdapter,
-        uint256 lockoutDuration,
         uint256 stakeRewardBps,
         uint256 stakeExitDelay
     ) external returns (address vaultAddr) {
         address payable managerAddr = payable(Clones.clone(managerImplementation));
         PristineVault vault =
-            new PristineVault(borrower, feeRecipient, admin, swapAdapter, StakingManager(managerAddr), lockoutDuration);
+            new PristineVault(borrower, feeRecipient, admin, swapAdapter, StakingManager(managerAddr));
         StakingManager(managerAddr).initialize(stakeRewardBps, stakeExitDelay, address(vault), admin);
         return address(vault);
     }

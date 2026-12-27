@@ -54,7 +54,7 @@ contract PristineHandler is Test {
         usdc.mint(address(adapter), 100_000_000e6);
         totalMinted = 100_000_000e6;
         PristineFactory factory = new PristineFactory(feeRecipient, adapter);
-        address v = factory.createVault(borrower, 7 days, 300, 7 days);
+        address v = factory.createVault(borrower, 300, 7 days);
         vault = PristineVault(payable(v));
         manager = vault.stakingManager();
         factory.setVaultToken(payable(v), address(usdc), true);
@@ -81,16 +81,17 @@ contract PristineHandler is Test {
         totalMinted += principal;
         vm.prank(lender);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(lender);
-        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, block.timestamp + 30 days);
+        // The borrower posts the terms; the lender funds them unchanged.
+        vm.prank(borrower);
+        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, 0, block.timestamp + 30 days);
         // Borrower pays the origination fee from their own funds.
         uint256 origFee = (principal * 50 + 9_999) / 10_000;
         usdc.mint(borrower, origFee);
         totalMinted += origFee;
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(borrower);
-        vault.acceptOffer(offerId);
+        vm.prank(lender);
+        vault.fundOffer(offerId);
         expectedPriority.push(nextExpectedPriority++);
     }
 
@@ -99,15 +100,17 @@ contract PristineHandler is Test {
         if (n == 0) return;
         uint256 id = seed % n;
         if (vault.debtOf(id) == 0) return;
-        (,,,,,,,, PristineVault.LoanStatus status,,) = vault.loans(id);
+        (,,,,,,,, PristineVault.LoanStatus status,,,) = vault.loans(id);
         if (status != PristineVault.LoanStatus.Active) return;
         uint256 due = vault.debtOf(id);
         uint256 pay = bound(fracBps, 1, 10_000) * due / 10_000;
         if (pay == 0) pay = 1;
-        uint256 fee = (pay * 50 + 9_999) / 10_000; // repaymentFeeBps default 50
-        uint256 servicing = vault.servicingOwedOf(id); // collected in full on any repayment
-        usdc.mint(borrower, pay + fee + servicing);
-        totalMinted += pay + fee + servicing;
+        // No repayment fee and no token servicing (clean stack): the
+        // borrower funds exactly the claim payment; accrued servicing is
+        // drawn in ETH from collateral inside the vault (both endpoints of
+        // that draw are inside the ETH-conservation boundary).
+        usdc.mint(borrower, pay);
+        totalMinted += pay;
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
         vm.prank(borrower);
@@ -121,18 +124,15 @@ contract PristineHandler is Test {
         if (due == 0) return;
         uint256 pay = bound(fracBps, 1, 10_000) * due / 10_000;
         if (pay == 0) pay = 1;
-        // Collateral now buys the claim amount only; the borrower covers the
-        // repayment fee and the senior claim's accrued servicing from own funds.
-        uint256 fee = (pay * 50 + 9_999) / 10_000;
-        uint256 servicing = vault.servicingOwedOf(sid);
-        usdc.mint(borrower, fee + servicing);
-        totalMinted += fee + servicing;
-        vm.prank(borrower);
-        usdc.approve(address(vault), type(uint256).max);
+        // Collateral buys the claim amount only (no repayment fee); accrued
+        // servicing is drawn from collateral in ETH before the swap, which
+        // the quote-vs-liquid guard below already accounts for only loosely
+        // — the vault reverts safely if the draw leaves too little, and a
+        // revert here just ends the action.
         uint256 quote = adapter.quoteEthForExactTokens(address(usdc), pay);
         if (quote > vault.liquidEth()) return;
         vm.prank(borrower);
-        vault.repayCollateral(pay, quote);
+        try vault.repayCollateral(pay, quote) {} catch {}
         seed; // silence unused warning path
     }
 
@@ -171,43 +171,37 @@ contract PristineHandler is Test {
 
     function warp(uint256 secs) external {
         secs = bound(secs, 1 hours, 30 days);
-        vm.warp(block.timestamp + secs);
+        vm.warp(vm.getBlockTimestamp() + secs);
     }
 
     /// @notice Enforcement by surrender: the current holder safe-transfers
     ///         the claim NFT to the vault with the amount in the data field.
     function surrenderClaim(uint256 seed, uint256 fracBps) external {
-        if (block.timestamp < vault.lockoutEnd()) return;
         (bool active,,,,) = vault.pendingCall();
         if (active) return;
         uint256 n = vault.loanCount();
         if (n == 0) return;
         uint256 id = seed % n;
-        (,,,,,,,, PristineVault.LoanStatus status,,) = vault.loans(id);
+        (,,,,,,,, PristineVault.LoanStatus status,,, uint256 unlockTime) = vault.loans(id);
         if (status != PristineVault.LoanStatus.Active) return;
+        // Per-loan lockout: this claim's own clock gates its surrender
+        // (handler loans post 0-year terms, so this rarely binds).
+        if (block.timestamp < unlockTime) return;
         uint256 due = vault.debtOf(id);
         if (due == 0) return;
         uint256 req = bound(fracBps, 1, 10_000) * due / 10_000; // 0 = full claim
-        // The surrendering holder pays enforcement fees on top, from its own
-        // funds: fund it generously and keep its approval live.
+        // No enforcement fee (clean stack): the surrendering holder needs
+        // no funds and no approvals to surrender.
         address holder = vault.holderOf(id);
-        usdc.mint(holder, 60_000e6);
-        totalMinted += 60_000e6;
-        vm.prank(holder);
-        usdc.approve(address(vault), type(uint256).max);
         uint256 tid = vault.claimTokenId(id);
         vm.prank(holder);
         try vault.safeTransferFrom(holder, address(vault), tid, abi.encode(req)) {} catch {}
     }
 
     function executePending() external {
-        (bool active, uint256 loanId,,, address surrenderedBy) = vault.pendingCall();
+        (bool active, uint256 loanId,,,) = vault.pendingCall();
         if (!active) return;
-        // Execution charges the enforcement fee to the surrendering holder.
-        usdc.mint(surrenderedBy, 60_000e6);
-        totalMinted += 60_000e6;
-        vm.prank(surrenderedBy);
-        usdc.approve(address(vault), type(uint256).max);
+        loanId; // execution is permissionless and charges nobody anything
         try vault.executePendingCall(type(uint256).max) {} catch {}
     }
 
@@ -227,7 +221,7 @@ contract PristineHandler is Test {
         uint256 n = vault.loanCount();
         if (n == 0) return;
         uint256 id = seed % n;
-        (,,,,,,,, PristineVault.LoanStatus status,,) = vault.loans(id);
+        (,,,,,,,, PristineVault.LoanStatus status,,,) = vault.loans(id);
         if (status != PristineVault.LoanStatus.Active) return; // settled claims may be burned
         address holder = vault.holderOf(id);
         if (holder != lenderA && holder != lenderB) return; // fee slices stay put here
@@ -239,7 +233,7 @@ contract PristineHandler is Test {
         vault.transferFrom(holder, to, tid);
         if (totalClaims() != claimsBefore) transferConservationViolations++;
         if (vault.loanCount() > countBefore) {
-            (,,,,,,, uint256 prio,,,) = vault.loans(id);
+            (,,,,,,, uint256 prio,,,,) = vault.loans(id);
             expectedPriority.push(prio); // the slice carries the source's rank
         }
     }
@@ -250,13 +244,14 @@ contract PristineHandler is Test {
         if (active) return;
         uint256 liquid = vault.liquidEth();
         if (liquid == 0) return;
-        // Withdrawal auto-collects all accrued servicing from the borrower.
+        // Withdrawal first draws accrued servicing out of the liquid pile
+        // (ETH, capped at the ledger): bound the withdrawal to what remains
+        // after that draw so the call cannot revert.
         uint256 servicing = vault.totalServicingOwed();
-        usdc.mint(borrower, servicing);
-        totalMinted += servicing;
-        vm.prank(borrower);
-        usdc.approve(address(vault), type(uint256).max);
-        amt = bound(amt, 1, liquid);
+        uint256 drawable = servicing > liquid ? liquid : servicing;
+        uint256 afterDraw = liquid - drawable;
+        if (afterDraw == 0) return;
+        amt = bound(amt, 1, afterDraw);
         vm.prank(borrower);
         vault.withdraw(amt);
         totalWithdrawn += amt;
@@ -305,7 +300,7 @@ contract PristineInvariantTest is Test {
         uint256 n = vault.loanCount();
         assertEq(handler.expectedPriorityCount(), n);
         for (uint256 i = 0; i < n; i++) {
-            (,,,,,,, uint256 priority,,,) = vault.loans(i);
+            (,,,,,,, uint256 priority,,,,) = vault.loans(i);
             assertEq(priority, handler.expectedPriority(i));
         }
     }
@@ -323,7 +318,7 @@ contract PristineInvariantTest is Test {
         PristineVault vault = handler.vault();
         uint256 n = vault.loanCount();
         for (uint256 i = 0; i < n; i++) {
-            (,,,,,,,, PristineVault.LoanStatus status,,) = vault.loans(i);
+            (,,,,,,,, PristineVault.LoanStatus status,,,) = vault.loans(i);
             if (status != PristineVault.LoanStatus.Active) {
                 assertEq(vault.debtOf(i), 0);
             }

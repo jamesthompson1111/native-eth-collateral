@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import {Test} from "forge-std/Test.sol";
 import {PristineVault} from "../src/PristineVault.sol";
 import {PristineFactory} from "../src/PristineFactory.sol";
+import {StakingManager} from "../src/StakingManager.sol";
 import {MockSwapAdapter} from "../src/adapters/MockSwapAdapter.sol";
 import {TestToken} from "../src/tokens/TestToken.sol";
 
@@ -31,31 +32,67 @@ contract PristineClaimsTest is Test {
     }
 
     function makeVault(bool zeroServicing_) internal returns (PristineVault vault) {
-        address v = factory.createVault(borrower, 1 days, 300, 7 days);
+        address v = factory.createVault(borrower, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
-        if (zeroServicing_) factory.setVaultFees(payable(v), 50, 0, 50, 50, 1000, 50);
+        if (zeroServicing_) factory.setVaultFees(payable(v), 50, 0, 1000, 50);
     }
 
     function makeLoan(PristineVault vault, address lender, uint256 principal, uint256 rateBps)
         internal
         returns (uint256 loanId)
     {
+        loanId = makeLoanLocked(vault, lender, principal, rateBps, 0);
+    }
+
+    function makeLoanLocked(PristineVault vault, address lender, uint256 principal, uint256 rateBps, uint256 lockoutYears)
+        internal
+        returns (uint256 loanId)
+    {
         usdc.mint(lender, principal);
         vm.prank(lender);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(lender);
-        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, block.timestamp + 30 days);
+        // The borrower posts the terms; the lender funds them unchanged.
+        vm.prank(borrower);
+        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, lockoutYears, block.timestamp + 30 days);
         uint256 fee = (principal * 50 + 9_999) / 10_000;
         usdc.mint(borrower, fee);
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
+        vm.prank(lender);
+        loanId = vault.fundOffer(offerId);
+    }
+
+    /// @dev Deposit and immediately cycle the auto-staked tranches back to
+    ///      liquid (exit requested in the same block, so zero rewards).
+    function depositLiquid(PristineVault vault, uint256 amount) internal {
         vm.prank(borrower);
-        loanId = vault.acceptOffer(offerId);
+        vault.deposit{value: amount}();
+        StakingManager manager = vault.stakingManager();
+        uint256 n = manager.positionCount();
+        bool any;
+        for (uint256 i = 0; i < n; i++) {
+            (, , StakingManager.PositionState st,) = manager.getPosition(i);
+            if (st == StakingManager.PositionState.Active) {
+                vm.prank(borrower);
+                vault.requestStakeExit(i);
+                any = true;
+            }
+        }
+        if (any) {
+            vm.warp(vm.getBlockTimestamp() + 7 days);
+            for (uint256 i = 0; i < n; i++) {
+                (, , StakingManager.PositionState st,) = manager.getPosition(i);
+                if (st == StakingManager.PositionState.Exiting) {
+                    vm.prank(borrower);
+                    vault.completeStakeExit(i);
+                }
+            }
+        }
     }
 
     function priorityOf(PristineVault vault, uint256 loanId) internal view returns (uint256 p) {
-        (,,,,,,, p,,,) = vault.loans(loanId);
+        (,,,,,,, p,,,,) = vault.loans(loanId);
     }
 
     /// @dev Hoists the token-id read BEFORE the prank (a getter call would
@@ -68,14 +105,14 @@ contract PristineClaimsTest is Test {
 
     // ------------------------------------------------------------------ tests
 
-    function testClaimMintedOnAcceptWithTerms() public {
+    function testClaimMintedOnFundingWithTerms() public {
         PristineVault vault = makeVault(false);
         uint256 loanId = makeLoan(vault, lenderA, 50_000e6, 500);
         assertEq(vault.ownerOf(vault.claimTokenId(loanId)), lenderA);
         assertEq(vault.holderOf(loanId), lenderA);
         assertEq(vault.balanceOf(lenderA), 1);
         // Terms are in storage and exposed through the token metadata.
-        (address origLender,, uint256 principal,,,, uint256 rateBps, uint256 priority,,, uint256 fundedAt) =
+        (address origLender,, uint256 principal,,,, uint256 rateBps, uint256 priority,,, uint256 fundedAt,) =
             vault.loans(loanId);
         assertEq(origLender, lenderA);
         assertEq(principal, 50_000e6);
@@ -123,15 +160,13 @@ contract PristineClaimsTest is Test {
 
     function testWaterfallPaysCurrentHolderNotOriginalLender() public {
         PristineVault vault = makeVault(true);
-        vm.prank(borrower);
-        vault.deposit{value: 100 ether}();
+        depositLiquid(vault, 100 ether);
         uint256 senior = makeLoan(vault, lenderA, 50_000e6, 0);
         uint256 caller = makeLoan(vault, lenderB, 20_000e6, 0);
         // Senior claim moves to a third party before the call.
         transfer(vault, lenderA, lenderC, senior);
-        // Caller funds the on-top enforcement fees: 0.5% of (49_750 + 250 + 20_000)e6.
-        usdc.mint(lenderB, 350e6);
-        vm.warp(block.timestamp + 2 days);
+        // No enforcement fee (clean stack): the caller needs no extra funds.
+        vm.warp(vm.getBlockTimestamp() + 2 days);
         uint256 aBefore = usdc.balanceOf(lenderA);
         uint256 callerTid = vault.claimTokenId(caller);
         vm.prank(lenderB);
@@ -186,8 +221,9 @@ contract PristineClaimsTest is Test {
         uint256 feeBefore = usdc.balanceOf(feeRecipient);
         vm.prank(borrower);
         vault.repayDirect(slice, 500e6);
-        // 500e6 claim payment + the repayment fee on it, both to the recipient.
-        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 500e6 + 2_500_000);
+        // 500e6 claim payment to the recipient as holder — and NO repayment
+        // fee on top of it (clean stack): the delta is the claim alone.
+        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, 500e6);
         assertEq(vault.debtOf(slice), 0);
     }
 
@@ -221,7 +257,7 @@ contract PristineClaimsTest is Test {
     function testHaircutScalesWithAccruedInterest() public {
         PristineVault vault = makeVault(true); // servicing zeroed; interest still accrues
         uint256 loanId = makeLoan(vault, lenderA, 100_000e6, 1000); // 10%
-        vm.warp(block.timestamp + 365 days); // +10_000e6 interest
+        vm.warp(vm.getBlockTimestamp() + 365 days); // +10_000e6 interest
         transfer(vault, lenderA, lenderB, loanId);
         // Outstanding was 110_000e6; the slice is ceil(0.5%) = 550e6 of claims.
         assertEq(vault.debtOf(loanId) + vault.debtOf(1), 110_000e6);
@@ -234,11 +270,9 @@ contract PristineClaimsTest is Test {
     ///         instrument with the remainder.
     function testSurrenderSkipsHaircutAndReturnsToken() public {
         PristineVault vault = makeVault(true);
-        vm.prank(borrower);
-        vault.deposit{value: 100 ether}();
+        depositLiquid(vault, 100 ether);
         uint256 loanId = makeLoan(vault, lenderA, 20_000e6, 0);
-        usdc.mint(lenderA, 50e6); // surrendering holder's own funds: enforcement fee on 10_000e6
-        vm.warp(block.timestamp + 2 days);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
         uint256 countBefore = vault.loanCount();
         uint256 tid = vault.claimTokenId(loanId);
         vm.prank(lenderA);
@@ -246,17 +280,15 @@ contract PristineClaimsTest is Test {
         assertEq(vault.loanCount(), countBefore); // no fee slice created
         assertEq(vault.debtOf(loanId), 10_000e6); // exactly the surrendered amount settled
         assertEq(vault.holderOf(loanId), lenderA); // instrument returned with the remainder
-        assertEq(usdc.balanceOf(lenderA), 10_000e6); // paid in full (50e6 fee money in, 50e6 fee out)
+        assertEq(usdc.balanceOf(lenderA), 10_000e6); // paid in full — no enforcement fee (clean stack)
     }
 
     /// @notice A full surrender extinguishes the claim and burns the token.
     function testFullSurrenderBurnsToken() public {
         PristineVault vault = makeVault(true);
-        vm.prank(borrower);
-        vault.deposit{value: 100 ether}();
+        depositLiquid(vault, 100 ether);
         uint256 loanId = makeLoan(vault, lenderA, 20_000e6, 0);
-        usdc.mint(lenderA, 100e6);
-        vm.warp(block.timestamp + 2 days);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
         uint256 tid = vault.claimTokenId(loanId);
         vm.prank(lenderA);
         vault.safeTransferFrom(lenderA, address(vault), tid, abi.encode(uint256(0)));
@@ -265,12 +297,14 @@ contract PristineClaimsTest is Test {
         vault.ownerOf(tid);
     }
 
-    /// @notice Before the lockout the contract REFUSES the instrument: both
-    ///         the surrender (safe transfer in) and a plain transfer to the
-    ///         vault revert, and the claim stays with its holder.
+    /// @notice Before the loan's own unlock time the contract REFUSES the
+    ///         instrument: both the surrender (safe transfer in) and a plain
+    ///         transfer to the vault revert, and the claim stays with its
+    ///         holder.
     function testSurrenderRefusedBeforeLockout() public {
-        PristineVault vault = makeVault(true); // 1-day lockout; no warp, so still inside it
-        uint256 loanId = makeLoan(vault, lenderA, 10_000e6, 0);
+        PristineVault vault = makeVault(true);
+        // Borrower posted a 1-YEAR lockout term; no warp, so still inside it.
+        uint256 loanId = makeLoanLocked(vault, lenderA, 10_000e6, 0, 1);
         uint256 tid = vault.claimTokenId(loanId);
         vm.prank(lenderA);
         vm.expectRevert();

@@ -1,72 +1,794 @@
-=== check_NoWithdrawWithDebt 01:30:56
-No files changed, compilation skipped
+Compiling 76 files with Solc 0.8.26
+Solc 0.8.26 finished in 181.89s
+Compiler run successful!
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:18:30
    |
+18 |     address public immutable managerImplementation;
    |                              ^^^^^^^^^^^^^^^^^^^^^
    |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
 
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/tokens/TestToken.sol:11:29
    |
+11 |     uint8 private immutable _decimals;
    |                             ^^^^^^^^^
    |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
 
+note[mixed-case-function]: function names should use mixedCase
+  --> src/adapters/UniswapV3SwapAdapter.sol:38:14
    |
-   |              ^^^^^^^^^^^^^^^^^^^^^^^^
+38 |     function refundETH() external payable;
+   |              ^^^^^^^^^
    |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:143:36
     |
+143 |     ISwapRouter02 public immutable router;
+    |                                    ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:144:32
+    |
+144 |     IQuoterV2 public immutable quoter;
+    |                                ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:145:30
+    |
+145 |     address public immutable weth;
+    |                              ^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:146:30
+    |
+146 |     address public immutable uniswapFactory;
+    |                              ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/StakingManager.sol:49:14
+   |
+49 |     modifier onlyVault() {
+   |              ^^^^^^^^^
+   |
+   = note: wrap modifier logic to reduce code size
+           
+           - modifier onlyVault() {
+           -     require(msg.sender == vault, "staking: only vault");
+           -     _;
+           - }
+           + modifier onlyVault() {
+           +     _onlyVault();
+           +     _;
+           + }
+           + 
+           + function _onlyVault() internal {
+           +     require(msg.sender == vault, "staking: only vault");
+           + }
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:20:30
+   |
+20 |     address public immutable feeRecipient;
+   |                              ^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:21:35
+   |
+21 |     ISwapAdapter public immutable swapAdapter;
+   |                                   ^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:22:36
+   |
+22 |     VaultDeployer public immutable deployer;
+   |                                    ^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:118:30
+    |
+118 |     address public immutable borrower;
+    |                              ^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:124:30
+    |
+124 |     address public immutable admin;
+    |                              ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:125:35
+    |
+125 |     ISwapAdapter public immutable swapAdapter;
+    |                                   ^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:126:37
+    |
+126 |     StakingManager public immutable stakingManager;
+    |                                     ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+   --> src/PristineVault.sol:412:30
+    |
+412 |             uint256 amount = (liquid / unit) * unit;
+    |                              ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:104:14
+    |
+104 |     function check_NoWithdrawWithDebt(uint256 principal, uint256 amount) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:130:14
+    |
+130 |     function check_SurrenderRevertsBeforeLockout(uint256 principal, uint256 req, uint256 elapsed) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
-   |
-   |              ^^^^^^^^^
-   |
-
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:161:14
     |
+161 |     function check_SurrenderSkipsHaircut(uint256 principal, uint256 part) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
-   |
-   |                                    ^^^^^^
-   |
-
-   |
-   |                                ^^^^^^
-   |
-
-   |
-   |                              ^^^^
-   |
-
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:194:14
     |
+194 |     function check_WaterfallPaysCurrentHolderExact(uint256 seniorAmt, uint256 callerAmt) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> test/PristineAgents.t.sol:48:29
    |
-   |              ^^^^^^^^^
+48 |     uint8 private immutable _dec;
+   |                             ^^^^
    |
-           
-           
-           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
 
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:244:14
     |
+244 |     function check_JuniorPaidNothingWhenCollateralZero(uint256 seniorAmt, uint256 callerAmt) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:289:14
     |
+289 |     modifier onlyBorrower() {
+    |              ^^^^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyBorrower() {
+            -     require(msg.sender == borrower, OnlyBorrower());
+            -     _;
+            - }
+            + modifier onlyBorrower() {
+            +     _onlyBorrower();
+            +     _;
+            + }
+            + 
+            + function _onlyBorrower() internal {
+            +     require(msg.sender == borrower, OnlyBorrower());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/UniswapV3SwapAdapter.sol:247:44
+    |
+247 |         return TickMath.getSqrtPriceAtTick(int24(twapTick));
+    |                                            ^^^^^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int24' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:294:14
+    |
+294 |     modifier onlyAdmin() {
+    |              ^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyAdmin() {
+            -     require(msg.sender == admin, OnlyAdmin());
+            -     _;
+            - }
+            + modifier onlyAdmin() {
+            +     _onlyAdmin();
+            +     _;
+            + }
+            + 
+            + function _onlyAdmin() internal {
+            +     require(msg.sender == admin, OnlyAdmin());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:41:20
+   |
+41 |             return (MAX_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:48:20
+   |
+48 |             return (MIN_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:139:20
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                    ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:225:20
+    |
+225 |             int256 log_sqrt10001 = log_2 * 255738958999603826347141; // Q22.128 number
+    |                    ^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:273:14
+    |
+273 |     function check_AccrualFormulaExact(uint256 principal, uint256 seed) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
+note[unused-import]: unused imports should be removed
+ --> script/Deploy.s.sol:5:9
+  |
+5 | import {PristineVault} from "../src/PristineVault.sol";
+  |         ^^^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+  --> src/adapters/vendor/TickMath.sol:70:27
+   |
+70 |             if (absTick > uint256(int256(MAX_TICK))) InvalidTick.selector.revertWith(tick);
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: Consider disabling this lint if you're certain the cast is safe:
+           
+           // casting to 'uint256' is safe because [explain why]
+           // forge-lint: disable-next-line(unsafe-typecast)
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:293:14
     |
+293 |     function check_OriginationConservation(uint256 principal) public {
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
 
-=== check_SurrenderRevertsBeforeLockout (run separately, same code, same flags)
-[PASS] check_SurrenderRevertsBeforeLockout(uint256,uint256,uint256) (paths: 8, time: 1.25s, bounds: [])
-exit=0 for check_SurrenderRevertsBeforeLockout
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/vendor/TickMath.sol:139:29
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                             ^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int256' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
 
-Notes: exit=124 = the 400 s wall-clock wrapper killed the solver (no result,
-no counterexample). check_OriginationConservation exit=1 is Halmos reporting
-its own 300 s per-assertion solver TIMEOUT the same way. No check produced a
-counterexample. Full unfiltered logs were produced by script/verify.sh runs
-of each check_* function in test/PristineSymbolic.t.sol with
---solver bitwuzla --solver-timeout-assertion 300000
---solver-timeout-branching 60000.
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:316:14
+    |
+316 |     function check_TransferHaircutConservesAndKeepsRank(uint256 p1, uint256 p2) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:363:14
+    |
+363 |     function check_CollateralOutflowsBounded(uint256 principal, uint256 pay) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+WARNING  Skipped ProbeTest.json due to parsing failure: KeyError: 'ast'         
+         (see https://github.com/a16z/halmos/wiki/warnings#parsing-error)       
+
+Running 9 tests for test/PristineSymbolic.t.sol:PristineSymbolicTest
+ERROR    solver_output.error='' (solver_output.returncode=-15)                  
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+ERROR    solver_output.error='executor has been shutdown'                       
+         (solver_output.returncode=-1)                                          
+exit: 124
+
+
+===== SECOND ATTEMPT (same day): single-check run of the restated P10, 600s budget =====
+No files changed, compilation skipped
+note[mixed-case-function]: function names should use mixedCase
+  --> src/adapters/UniswapV3SwapAdapter.sol:38:14
+   |
+38 |     function refundETH() external payable;
+   |              ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:143:36
+    |
+143 |     ISwapRouter02 public immutable router;
+    |                                    ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:144:32
+    |
+144 |     IQuoterV2 public immutable quoter;
+    |                                ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:145:30
+    |
+145 |     address public immutable weth;
+    |                              ^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:146:30
+    |
+146 |     address public immutable uniswapFactory;
+    |                              ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/UniswapV3SwapAdapter.sol:247:44
+    |
+247 |         return TickMath.getSqrtPriceAtTick(int24(twapTick));
+    |                                            ^^^^^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int24' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:41:20
+   |
+41 |             return (MAX_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:48:20
+   |
+48 |             return (MIN_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:139:20
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                    ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:225:20
+    |
+225 |             int256 log_sqrt10001 = log_2 * 255738958999603826347141; // Q22.128 number
+    |                    ^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+  --> src/adapters/vendor/TickMath.sol:70:27
+   |
+70 |             if (absTick > uint256(int256(MAX_TICK))) InvalidTick.selector.revertWith(tick);
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: Consider disabling this lint if you're certain the cast is safe:
+           
+           // casting to 'uint256' is safe because [explain why]
+           // forge-lint: disable-next-line(unsafe-typecast)
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/vendor/TickMath.sol:139:29
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                             ^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int256' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[unused-import]: unused imports should be removed
+ --> script/Deploy.s.sol:5:9
+  |
+5 | import {PristineVault} from "../src/PristineVault.sol";
+  |         ^^^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:18:30
+   |
+18 |     address public immutable managerImplementation;
+   |                              ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:118:30
+    |
+118 |     address public immutable borrower;
+    |                              ^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:124:30
+    |
+124 |     address public immutable admin;
+    |                              ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:125:35
+    |
+125 |     ISwapAdapter public immutable swapAdapter;
+    |                                   ^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:126:37
+    |
+126 |     StakingManager public immutable stakingManager;
+    |                                     ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+   --> src/PristineVault.sol:412:30
+    |
+412 |             uint256 amount = (liquid / unit) * unit;
+    |                              ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:289:14
+    |
+289 |     modifier onlyBorrower() {
+    |              ^^^^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyBorrower() {
+            -     require(msg.sender == borrower, OnlyBorrower());
+            -     _;
+            - }
+            + modifier onlyBorrower() {
+            +     _onlyBorrower();
+            +     _;
+            + }
+            + 
+            + function _onlyBorrower() internal {
+            +     require(msg.sender == borrower, OnlyBorrower());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:294:14
+    |
+294 |     modifier onlyAdmin() {
+    |              ^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyAdmin() {
+            -     require(msg.sender == admin, OnlyAdmin());
+            -     _;
+            - }
+            + modifier onlyAdmin() {
+            +     _onlyAdmin();
+            +     _;
+            + }
+            + 
+            + function _onlyAdmin() internal {
+            +     require(msg.sender == admin, OnlyAdmin());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:104:14
+    |
+104 |     function check_NoWithdrawWithDebt(uint256 principal, uint256 amount) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:130:14
+    |
+130 |     function check_SurrenderRevertsBeforeLockout(uint256 principal, uint256 req, uint256 elapsed) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:161:14
+    |
+161 |     function check_SurrenderSkipsHaircut(uint256 principal, uint256 part) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:194:14
+    |
+194 |     function check_WaterfallPaysCurrentHolderExact(uint256 seniorAmt, uint256 callerAmt) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:244:14
+    |
+244 |     function check_JuniorPaidNothingWhenCollateralZero(uint256 seniorAmt, uint256 callerAmt) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:273:14
+    |
+273 |     function check_AccrualFormulaExact(uint256 principal, uint256 seed) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:293:14
+    |
+293 |     function check_OriginationConservation(uint256 principal) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:316:14
+    |
+316 |     function check_TransferHaircutConservesAndKeepsRank(uint256 p1, uint256 p2) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:363:14
+    |
+363 |     function check_CollateralOutflowsBounded(uint256 principal, uint256 pay) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/StakingManager.sol:49:14
+   |
+49 |     modifier onlyVault() {
+   |              ^^^^^^^^^
+   |
+   = note: wrap modifier logic to reduce code size
+           
+           - modifier onlyVault() {
+           -     require(msg.sender == vault, "staking: only vault");
+           -     _;
+           - }
+           + modifier onlyVault() {
+           +     _onlyVault();
+           +     _;
+           + }
+           + 
+           + function _onlyVault() internal {
+           +     require(msg.sender == vault, "staking: only vault");
+           + }
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:20:30
+   |
+20 |     address public immutable feeRecipient;
+   |                              ^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:21:35
+   |
+21 |     ISwapAdapter public immutable swapAdapter;
+   |                                   ^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:22:36
+   |
+22 |     VaultDeployer public immutable deployer;
+   |                                    ^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> test/PristineAgents.t.sol:48:29
+   |
+48 |     uint8 private immutable _dec;
+   |                             ^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/tokens/TestToken.sol:11:29
+   |
+11 |     uint8 private immutable _decimals;
+   |                             ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+WARNING  Skipped ProbeTest.json due to parsing failure: KeyError: 'ast'         
+         (see https://github.com/a16z/halmos/wiki/warnings#parsing-error)       
+
+Running 1 tests for test/PristineSymbolic.t.sol:PristineSymbolicTest
+[console.log] [95mBound result +(0x0000000000000000000000000000000000000000000000000000000000000001, p_pay_uint256_eaed1ea_00)[0m
+[console.log] [95mBound result f_evm_bvurem_256(+(p_pay_uint256_eaed1ea_00, *(0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff, p_principal_uint256_5240a38_00)), p_principal_uint256_5240a38_00)[0m
+[console.log] [95mBound result p_principal_uint256_5240a38_00[0m
+[console.log] [95mBound result +(p_principal_uint256_5240a38_00, *(0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff, ~(p_pay_uint256_eaed1ea_00)))[0m
+exit: 124

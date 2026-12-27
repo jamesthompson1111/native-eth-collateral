@@ -23,7 +23,7 @@ contract PristineFactory is Ownable {
 
     address[] public vaults;
 
-    event VaultCreated(address indexed vault, address indexed borrower, address stakingManager, uint256 lockoutEnd);
+    event VaultCreated(address indexed vault, address indexed borrower, address stakingManager);
 
     constructor(address feeRecipient_, ISwapAdapter swapAdapter_) Ownable(msg.sender) {
         require(feeRecipient_ != address(0), "factory: zero fee recipient");
@@ -34,18 +34,19 @@ contract PristineFactory is Ownable {
     }
 
     /// @notice Create a vault for `borrower` with its own staking manager.
-    /// @param lockoutDuration Enforcement lockout from vault opening
-    ///        (production: PristineVault.DEFAULT_LOCKOUT = five calendar years).
+    ///         There is NO vault-wide lockout parameter (superseded Dec 26,
+    ///         2026): the lockout is a priced term of each borrower-posted
+    ///         offer, in years, capped at PristineVault.MAX_LOCKOUT_YEARS.
     /// @param stakeRewardBps Illustrative staking reward rate (README default 300 = 3%).
     /// @param stakeExitDelay Illustrative staking exit delay (README default 7 days).
-    function createVault(address borrower, uint256 lockoutDuration, uint256 stakeRewardBps, uint256 stakeExitDelay)
+    function createVault(address borrower, uint256 stakeRewardBps, uint256 stakeExitDelay)
         external
         returns (address vaultAddr)
     {
-        vaultAddr = deployer.deployVault(borrower, feeRecipient, address(this), swapAdapter, lockoutDuration, stakeRewardBps, stakeExitDelay);
+        vaultAddr = deployer.deployVault(borrower, feeRecipient, address(this), swapAdapter, stakeRewardBps, stakeExitDelay);
         PristineVault vault = PristineVault(payable(vaultAddr));
         vaults.push(vaultAddr);
-        emit VaultCreated(vaultAddr, borrower, address(vault.stakingManager()), vault.lockoutEnd());
+        emit VaultCreated(vaultAddr, borrower, address(vault.stakingManager()));
     }
 
     /// @notice Allowlist a loan token on a vault created by this factory.
@@ -55,16 +56,16 @@ contract PristineFactory is Ownable {
 
     /// @notice Lower a vault's fee stack (hard maximums + downward-only
     ///         ratchet enforced inside the vault; fees can never be raised).
+    ///         The clean stack has exactly four fees: origination, servicing,
+    ///         staking spread, transfer haircut.
     function setVaultFees(
         address payable vault,
         uint256 originationBps,
         uint256 servicingBps,
-        uint256 repaymentBps,
-        uint256 enforcementBps,
         uint256 stakingSpreadBps,
         uint256 transferBps
     ) external onlyOwner {
-        PristineVault(vault).setFeeParams(originationBps, servicingBps, repaymentBps, enforcementBps, stakingSpreadBps, transferBps);
+        PristineVault(vault).setFeeParams(originationBps, servicingBps, stakingSpreadBps, transferBps);
     }
 
     /// @notice Repoint a vault's single fee recipient.

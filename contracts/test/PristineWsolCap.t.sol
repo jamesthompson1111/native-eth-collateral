@@ -34,7 +34,7 @@ contract PristineWsolCapTest is Test {
         usdc.mint(address(adapter), 100_000_000e6);
         wsol.mint(address(adapter), 10_000_000e9);
         factory = new PristineFactory(feeRecipient, adapter);
-        address v = factory.createVault(borrower, 365 days, 300, 7 days);
+        address v = factory.createVault(borrower, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
         factory.setVaultToken(payable(v), address(wsol), true);
@@ -45,20 +45,21 @@ contract PristineWsolCapTest is Test {
         token.mint(lender, principal);
         vm.prank(lender);
         token.approve(address(vault), type(uint256).max);
-        vm.prank(lender);
-        offerId = vault.proposeOffer(address(token), principal, 500, block.timestamp + 30 days);
+        // The borrower posts the terms; the lender funds them unchanged.
+        vm.prank(borrower);
+        offerId = vault.proposeOffer(address(token), principal, 500, 0, block.timestamp + 30 days);
     }
 
-    function _accept(uint256 offerId) internal {
-        (, address token, uint256 principal,,,,) = vault.offers(offerId);
+    function _fund(uint256 offerId) internal {
+        (address token, uint256 principal,,,,,) = vault.offers(offerId);
         uint256 fee = (principal * vault.originationFeeBps() + 9_999) / 10_000;
         if (fee > 0) {
             TestToken(token).mint(borrower, fee);
             vm.prank(borrower);
             TestToken(token).approve(address(vault), type(uint256).max);
         }
-        vm.prank(borrower);
-        vault.acceptOffer(offerId);
+        vm.prank(lender);
+        vault.fundOffer(offerId);
     }
 
     function test_WsolCap_DefaultIs250Wsol() public view {
@@ -69,17 +70,17 @@ contract PristineWsolCapTest is Test {
     function test_WsolCap_InertUntilConfigured() public {
         // No cap token configured: even a very large wSOL loan originates.
         uint256 offerId = _offer(wsol, 500_000e9);
-        _accept(offerId);
+        _fund(offerId);
         assertEq(vault.loanCount(), 1);
     }
 
     function test_WsolCap_BlocksOversizedLoanAtOrigination() public {
         factory.setVaultWsolCap(payable(address(vault)), address(wsol), CAP);
         uint256 offerId = _offer(wsol, CAP + 1);
-        vm.expectRevert(bytes("vault: wSOL loan exceeds settlement cap"));
+        vm.expectRevert(abi.encodeWithSelector(PristineVault.WsolCapExceeded.selector));
         // Borrower would pay the fee from own funds; the cap check fires first.
-        vm.prank(borrower);
-        vault.acceptOffer(offerId);
+        vm.prank(lender);
+        vault.fundOffer(offerId);
         // The offer is untouched by the reverted acceptance.
         (,,,,,, bool open) = vault.offers(offerId);
         assertTrue(open);
@@ -89,7 +90,7 @@ contract PristineWsolCapTest is Test {
     function test_WsolCap_AllowsLoanAtExactlyCap() public {
         factory.setVaultWsolCap(payable(address(vault)), address(wsol), CAP);
         uint256 offerId = _offer(wsol, CAP);
-        _accept(offerId);
+        _fund(offerId);
         assertEq(vault.loanCount(), 1);
     }
 
@@ -97,7 +98,7 @@ contract PristineWsolCapTest is Test {
         factory.setVaultWsolCap(payable(address(vault)), address(wsol), CAP);
         // A USDC loan worth far more than the wSOL cap originates normally.
         uint256 offerId = _offer(usdc, 10_000_000e6);
-        _accept(offerId);
+        _fund(offerId);
         assertEq(vault.loanCount(), 1);
     }
 
@@ -106,13 +107,13 @@ contract PristineWsolCapTest is Test {
         uint256 offerId = _offer(wsol, 2 * CAP);
         // Raising the cap admits the previously oversized loan.
         factory.setVaultWsolCap(payable(address(vault)), address(wsol), 3 * CAP);
-        _accept(offerId);
+        _fund(offerId);
         assertEq(vault.loanCount(), 1);
         // Lowering it again blocks the next oversized origination.
         factory.setVaultWsolCap(payable(address(vault)), address(wsol), CAP);
         uint256 offerId2 = _offer(wsol, CAP + 1);
-        vm.expectRevert(bytes("vault: wSOL loan exceeds settlement cap"));
-        vm.prank(borrower);
-        vault.acceptOffer(offerId2);
+        vm.expectRevert(abi.encodeWithSelector(PristineVault.WsolCapExceeded.selector));
+        vm.prank(lender);
+        vault.fundOffer(offerId2);
     }
 }

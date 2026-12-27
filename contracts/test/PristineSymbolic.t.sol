@@ -38,28 +38,36 @@ contract PristineSymbolicTest is Test {
         vm.deal(borrower, 100_000 ether);
     }
 
-    function makeVault(uint256 lockout, bool zeroServicing) internal returns (PristineVault vault) {
-        address v = factory.createVault(borrower, lockout, 300, 7 days);
+    function makeVault(bool zeroServicing) internal returns (PristineVault vault) {
+        address v = factory.createVault(borrower, 300, 7 days);
         vault = PristineVault(payable(v));
         factory.setVaultToken(payable(v), address(usdc), true);
-        if (zeroServicing) factory.setVaultFees(payable(v), 50, 0, 50, 50, 1000, 50);
+        if (zeroServicing) factory.setVaultFees(payable(v), 50, 0, 1000, 50);
     }
 
     function makeLoan(PristineVault vault, address lender, uint256 principal, uint256 rateBps)
         internal
         returns (uint256 loanId)
     {
+        loanId = makeLoanLocked(vault, lender, principal, rateBps, 0);
+    }
+
+    function makeLoanLocked(PristineVault vault, address lender, uint256 principal, uint256 rateBps, uint256 lockoutYears)
+        internal
+        returns (uint256 loanId)
+    {
         usdc.mint(lender, principal);
         vm.prank(lender);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(lender);
-        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, block.timestamp + 30 days);
+        // The borrower posts the terms; the lender funds them unchanged.
+        vm.prank(borrower);
+        uint256 offerId = vault.proposeOffer(address(usdc), principal, rateBps, lockoutYears, block.timestamp + 30 days);
         uint256 fee = (principal * 50 + 9_999) / 10_000;
         usdc.mint(borrower, fee);
         vm.prank(borrower);
         usdc.approve(address(vault), type(uint256).max);
-        vm.prank(borrower);
-        loanId = vault.acceptOffer(offerId);
+        vm.prank(lender);
+        loanId = vault.fundOffer(offerId);
     }
 
     function ceilDiv(uint256 a, uint256 b) internal pure returns (uint256) {
@@ -67,7 +75,7 @@ contract PristineSymbolicTest is Test {
     }
 
     function priorityOf(PristineVault vault, uint256 loanId) internal view returns (uint256 p) {
-        (,,,,,,, p,,,) = vault.loans(loanId);
+        (,,,,,,, p,,,,) = vault.loans(loanId);
     }
 
     /// @dev Representative concrete rates, chosen per path by seed: keeps every
@@ -96,7 +104,7 @@ contract PristineSymbolicTest is Test {
     function check_NoWithdrawWithDebt(uint256 principal, uint256 amount) public {
         vm.assume(principal >= 1 && principal <= 100_000e6);
         vm.assume(amount >= 1 && amount <= 10_000 ether);
-        PristineVault vault = makeVault(365 days, false);
+        PristineVault vault = makeVault(false);
         makeLoan(vault, lenderA, principal, 0);
         vm.prank(borrower);
         vault.deposit{value: 100 ether}();
@@ -114,17 +122,20 @@ contract PristineSymbolicTest is Test {
 
     // ------------------------------------------------------------- property 2
     /// @notice P2: enforcement exists ONLY as surrender, and surrender is
-    ///         REFUSED before the lockout expires — any loan size, any
-    ///         requested amount, any time inside the lockout. A plain
-    ///         transfer to the contract is refused too. The claim never moves.
+    ///         REFUSED before the loan's OWN unlock time (the lockout years
+    ///         are a priced term of the borrower's offer — here 5 years) —
+    ///         any loan size, any requested amount, any time inside the
+    ///         loan's lockout. A plain transfer to the contract is refused
+    ///         too. The claim never moves.
     function check_SurrenderRevertsBeforeLockout(uint256 principal, uint256 req, uint256 elapsed) public {
         vm.assume(principal >= 1 && principal <= 100_000e6);
         vm.assume(req <= principal);
         vm.assume(elapsed <= 4 * 365 days);
-        PristineVault vault = makeVault(5 * 365 days, false);
-        uint256 loanId = makeLoan(vault, lenderA, principal, 0);
+        PristineVault vault = makeVault(false);
+        uint256 loanId = makeLoanLocked(vault, lenderA, principal, 0, 5);
         vm.warp(block.timestamp + elapsed);
-        assert(block.timestamp < vault.lockoutEnd());
+        (,,,,,,,,,,, uint256 unlockTime) = vault.loans(loanId);
+        assert(block.timestamp < unlockTime);
         uint256 tid = vault.claimTokenId(loanId);
 
         vm.prank(lenderA);
@@ -148,14 +159,18 @@ contract PristineSymbolicTest is Test {
     ///         created, the claim drops by exactly the surrendered amount,
     ///         and the instrument returns to the holder with the remainder.
     function check_SurrenderSkipsHaircut(uint256 principal, uint256 part) public {
-        vm.assume(principal >= 2e6 && principal <= 100_000e6);
+        // Scoped for the prover: the deposit is a sub-tranche 30 ETH (stays
+        // liquid under auto-stake) and the principal is bounded so the
+        // surrender's exact-output quote always fits the liquid pile — the
+        // property itself (no slice, exact drop, token returned) is
+        // amount-independent. See VERIFICATION.md.
+        vm.assume(principal >= 2e6 && principal <= 50_000e6);
         vm.assume(part >= 1 && part < principal);
-        PristineVault vault = makeVault(1 days, true); // servicing zeroed
+        PristineVault vault = makeVault(true); // servicing zeroed
         vm.prank(borrower);
-        vault.deposit{value: 1_000 ether}();
+        vault.deposit{value: 30 ether}();
         uint256 loanId = makeLoan(vault, lenderA, principal, 0);
         uint256 loansBefore = vault.loanCount();
-        usdc.mint(lenderA, principal); // caller's own funds for the enforcement fee
         vm.warp(block.timestamp + 2 days);
 
         uint256 tid = vault.claimTokenId(loanId);
@@ -170,17 +185,21 @@ contract PristineSymbolicTest is Test {
     // ------------------------------------------------------- properties 3+4+7
     /// @notice P3+P4+P7 (fully funded waterfall, senior claim TRANSFERRED first):
     ///         the waterfall pays the senior claim's CURRENT HOLDER in full,
-    ///         pays the haircut slice (same rank) in full to the fee recipient,
-    ///         pays the original lender nothing, gives the caller exactly its
-    ///         full claim, pulls exactly the enforcement fees from the caller
-    ///         on top, and spends exactly the sum of the exact-output quotes —
-    ///         never more collateral than the payments require.
+    ///         pays the haircut slice (same rank) in full to the fee recipient
+    ///         AS ITS HOLDER, pays the original lender nothing, gives the
+    ///         caller exactly its full claim with NO enforcement fee taken or
+    ///         charged (clean stack — the fee recipient's delta is the slice
+    ///         claim payment alone), and spends exactly the sum of the
+    ///         exact-output quotes — never more collateral than required.
     function check_WaterfallPaysCurrentHolderExact(uint256 seniorAmt, uint256 callerAmt) public {
-        vm.assume(seniorAmt >= 1e6 && seniorAmt <= 100_000e6);
-        vm.assume(callerAmt >= 1e6 && callerAmt <= 100_000e6);
-        PristineVault vault = makeVault(1 days, true); // servicing zeroed, rates 0
+        // Scoped for the prover: sub-tranche 30 ETH liquid deposit (auto-stake
+        // leaves it liquid) and amounts bounded so the total quote fits —
+        // see VERIFICATION.md.
+        vm.assume(seniorAmt >= 1e6 && seniorAmt <= 20_000e6);
+        vm.assume(callerAmt >= 1e6 && callerAmt <= 20_000e6);
+        PristineVault vault = makeVault(true); // servicing zeroed, rates 0
         vm.prank(borrower);
-        vault.deposit{value: 1_000 ether}();
+        vault.deposit{value: 30 ether}();
         uint256 senior = makeLoan(vault, lenderA, seniorAmt, 0);
         uint256 caller = makeLoan(vault, lenderB, callerAmt, 0);
         // Senior claim changes wallets: haircut shaves it first (slice = loan 2).
@@ -189,16 +208,12 @@ contract PristineSymbolicTest is Test {
         vault.transferFrom(lenderA, lenderC, seniorTid);
         uint256 sliceAmt = ceilDiv(seniorAmt * 50, 10_000);
         uint256 seniorAfter = seniorAmt - sliceAmt;
-        // Fund the caller for the on-top enforcement fees (generous bound).
-        usdc.mint(lenderB, seniorAmt + callerAmt);
         vm.warp(block.timestamp + 2 days);
 
         uint256 aBefore = usdc.balanceOf(lenderA);
         uint256 bBefore = usdc.balanceOf(lenderB);
         uint256 cBefore = usdc.balanceOf(lenderC);
         uint256 feeBefore = usdc.balanceOf(feeRecipient);
-        uint256 enfFees = ceilDiv(seniorAfter * 50, 10_000) + ceilDiv(sliceAmt * 50, 10_000)
-            + ceilDiv(callerAmt * 50, 10_000);
 
         uint256 callerTid = vault.claimTokenId(caller);
         vm.prank(lenderB);
@@ -206,15 +221,15 @@ contract PristineSymbolicTest is Test {
 
         assertEq(usdc.balanceOf(lenderC) - cBefore, seniorAfter); // current holder, in full
         assertEq(usdc.balanceOf(lenderA), aBefore); // original lender: nothing
-        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, sliceAmt + enfFees);
-        assertEq(usdc.balanceOf(lenderB) - bBefore, callerAmt - enfFees);
+        assertEq(usdc.balanceOf(feeRecipient) - feeBefore, sliceAmt); // slice claim only — NO enforcement fee
+        assertEq(usdc.balanceOf(lenderB) - bBefore, callerAmt); // caller: its claim, whole
         assertEq(vault.debtOf(senior), 0);
         assertEq(vault.debtOf(2), 0);
         // Exactly the required collateral was sold — no more, no less. The
-        // vault held exactly the 1_000 ETH deposit before the call.
+        // vault held exactly the 30 ETH deposit before the call.
         assertEq(
             address(vault).balance,
-            1_000 ether
+            30 ether
                 - (
                     adapter.quoteEthForExactTokens(address(usdc), seniorAfter)
                         + adapter.quoteEthForExactTokens(address(usdc), sliceAmt)
@@ -229,7 +244,7 @@ contract PristineSymbolicTest is Test {
     function check_JuniorPaidNothingWhenCollateralZero(uint256 seniorAmt, uint256 callerAmt) public {
         vm.assume(seniorAmt >= 1e6 && seniorAmt <= 100_000e6);
         vm.assume(callerAmt >= 1e6 && callerAmt <= 100_000e6);
-        PristineVault vault = makeVault(1 days, true);
+        PristineVault vault = makeVault(true);
         uint256 senior = makeLoan(vault, lenderA, seniorAmt, 0);
         uint256 caller = makeLoan(vault, lenderB, callerAmt, 0);
         vm.warp(block.timestamp + 2 days);
@@ -242,8 +257,8 @@ contract PristineSymbolicTest is Test {
 
         assertEq(usdc.balanceOf(lenderA), aBefore);
         assertEq(usdc.balanceOf(lenderB), bBefore);
-        (,,,,,,,,, uint256 seniorShortfall,) = vault.loans(senior);
-        (,,,,,,,,, uint256 callerShortfall,) = vault.loans(caller);
+        (,,,,,,,,, uint256 seniorShortfall,,) = vault.loans(senior);
+        (,,,,,,,,, uint256 callerShortfall,,) = vault.loans(caller);
         assertEq(seniorShortfall, seniorAmt);
         assertEq(callerShortfall, callerAmt);
     }
@@ -259,11 +274,14 @@ contract PristineSymbolicTest is Test {
         vm.assume(principal >= 1 && principal <= 1e9);
         uint256 rateBps = pickRate(seed);
         uint256 elapsed = pickElapsed(seed);
-        PristineVault vault = makeVault(365 days, false);
+        PristineVault vault = makeVault(false);
         uint256 loanId = makeLoan(vault, lenderA, principal, rateBps);
         vm.warp(block.timestamp + elapsed);
         uint256 interest = ceilDiv(principal * rateBps * elapsed, 10_000 * 365 days);
-        uint256 servicing = ceilDiv(principal * 50 * elapsed, 10_000 * 365 days);
+        // Servicing is ETH-denominated: 10 bps/yr on the principal's ETH
+        // value at funding (the adapter's exact-output quote).
+        uint256 ethBasis = adapter.quoteEthForExactTokens(address(usdc), principal);
+        uint256 servicing = ceilDiv(ethBasis * 10 * elapsed, 10_000 * 365 days);
         assertEq(vault.debtOf(loanId), principal + interest);
         assertEq(vault.servicingOwedOf(loanId), servicing);
     }
@@ -274,7 +292,7 @@ contract PristineSymbolicTest is Test {
     ///         from the borrower's own funds, and the debt is the principal.
     function check_OriginationConservation(uint256 principal) public {
         vm.assume(principal >= 1 && principal <= 1e12);
-        PristineVault vault = makeVault(365 days, false);
+        PristineVault vault = makeVault(false);
         uint256 borrowerBefore = usdc.balanceOf(borrower);
         uint256 feeBefore = usdc.balanceOf(feeRecipient);
         uint256 loanId = makeLoan(vault, lenderA, principal, 0);
@@ -298,7 +316,7 @@ contract PristineSymbolicTest is Test {
     function check_TransferHaircutConservesAndKeepsRank(uint256 p1, uint256 p2) public {
         vm.assume(p1 >= 1e6 && p1 <= 100_000e6);
         vm.assume(p2 >= 1e6 && p2 <= 100_000e6);
-        PristineVault vault = makeVault(365 days, true); // servicing zeroed, rates 0
+        PristineVault vault = makeVault(true); // servicing zeroed, rates 0
         uint256 first = makeLoan(vault, lenderA, p1, 0);
         uint256 second = makeLoan(vault, lenderB, p2, 0);
 
@@ -328,26 +346,46 @@ contract PristineSymbolicTest is Test {
     }
 
     // ------------------------------------------------------------ property 10
-    /// @notice P10 (fee-bearing paths): fees never touch collateral. Accepting
-    ///         a loan moves ZERO vault ETH (origination is token-paid by the
-    ///         borrower), and a collateral-funded repayment spends EXACTLY the
-    ///         exact-output quote for the claim amount — the repayment fee is
-    ///         paid by the borrower in tokens, not bought with collateral.
-    function check_FeesNeverTouchCollateral(uint256 principal, uint256 pay) public {
-        vm.assume(principal >= 1e6 && principal <= 100_000e6);
-        PristineVault vault = makeVault(365 days, true);
+    /// @notice P10 RESTATED (Dec 26, 2026 — the old "fees never touch
+    ///         collateral" form was proven against the pre-servicing-draw
+    ///         code and no longer describes the protocol): collateral
+    ///         decreases ONLY via borrower deposits/withdrawals, waterfall
+    ///         payments, staking flows, and servicing draws — and a
+    ///         servicing draw never exceeds the accrued servicing ledger.
+    ///         This check exercises the fee-bearing paths with servicing
+    ///         LIVE: funding a loan moves ZERO vault ETH (origination is
+    ///         token-paid by the borrower), and a collateral-funded
+    ///         repayment spends EXACTLY the exact-output quote for the claim
+    ///         amount PLUS a servicing draw equal to the full accrued
+    ///         ledger (liquid covers it here) — every wei of which lands on
+    ///         the fee recipient, and after which the ledger is zero: the
+    ///         draw is exactly the accrual, never more.
+    function check_CollateralOutflowsBounded(uint256 principal, uint256 pay) public {
+        // Scoped for the prover: sub-tranche 30 ETH liquid deposit and
+        // amounts bounded so quote + servicing fit the liquid pile — see
+        // VERIFICATION.md.
+        vm.assume(principal >= 1e6 && principal <= 50_000e6);
+        PristineVault vault = makeVault(false); // servicing LIVE at 10 bps/yr
         vm.prank(borrower);
-        vault.deposit{value: 100 ether}();
+        vault.deposit{value: 30 ether}();
         uint256 ethBeforeAccept = address(vault).balance;
         uint256 loanId = makeLoan(vault, lenderA, principal, 0);
-        assertEq(address(vault).balance, ethBeforeAccept);
+        assertEq(address(vault).balance, ethBeforeAccept); // funding moved no ETH
+
+        vm.warp(block.timestamp + 365 days);
+        uint256 owed = vault.servicingOwedOf(loanId);
+        assert(owed > 0); // the draw leg is genuinely exercised
 
         pay = bound(pay, 1, principal);
         uint256 quote = adapter.quoteEthForExactTokens(address(usdc), pay);
         uint256 ethBefore = address(vault).balance;
+        uint256 feeEthBefore = feeRecipient.balance;
         vm.prank(borrower);
         vault.repayCollateral(pay, quote);
-        assertEq(ethBefore - address(vault).balance, quote);
+        // Outflow = the swap quote + exactly the accrued servicing draw.
+        assertEq(ethBefore - address(vault).balance, quote + owed);
+        assertEq(feeRecipient.balance - feeEthBefore, owed); // all of it to the recipient
+        assertEq(vault.servicingOwedOf(loanId), 0); // draw == accrual, never more
         assertEq(vault.debtOf(loanId), principal - pay);
     }
 }
