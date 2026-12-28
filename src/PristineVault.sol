@@ -598,12 +598,38 @@ contract PristineVault is ERC721, ReentrancyGuard {
     ) external nonReentrant returns (uint256 loanId) {
         Offer storage o = offers[offerId];
         bool funderPermitOk;
+        uint256 permitAllowance;
         if (funderPermit.value > 0) {
+            // Wonder Full fix (Dec 28, 2026 — review H-1): the permit is
+            // bound to THIS funding. (a) Its value must cover the full
+            // posted principal — a permit signed for a smaller amount (for
+            // a different, cheaper offer, or another purpose entirely)
+            // cannot fund this one. (b) The permit must have actually
+            // TAKEN EFFECT: EIP-2612 sets the allowance to exactly the
+            // permit value, so the post-permit allowance must equal it —
+            // a token whose `permit` silently no-ops on a bad signature
+            // (and would otherwise "verify" against a standing allowance)
+            // fails here. (c) After the funding pull, the allowance must
+            // have been consumed by at least the principal (checked
+            // below): the disbursement provably rode on THIS permit, not
+            // on an unrelated standing allowance.
+            require(funderPermit.value >= o.principal, PermitFailed());
             if (!_permitOk(o.token, funder, funderPermit)) revert PermitFailed();
+            require(IERC20(o.token).allowance(funder, address(this)) == funderPermit.value, PermitFailed());
+            permitAllowance = funderPermit.value;
             funderPermitOk = true;
         }
         require(msg.sender == funder || funderPermitOk, FunderNotAuthorized());
-        return _fundOffer(offerId, funder);
+        loanId = _fundOffer(offerId, funder);
+        if (funderPermitOk && permitAllowance != type(uint256).max) {
+            // (An unlimited permit is exempt from the delta check: ERC-20
+            // allowance accounting deliberately does not decrement an
+            // infinite allowance, and the funder's own signed value being
+            // unbounded is itself the binding.)
+            require(
+                permitAllowance - IERC20(o.token).allowance(funder, address(this)) >= o.principal, PermitFailed()
+            );
+        }
     }
 
     /// @dev One EIP-2612 permit attempt (panel fix #2): true iff the permit
@@ -1083,11 +1109,12 @@ contract PristineVault is ERC721, ReentrancyGuard {
             // Paid in full by construction: the caller's recovery is `req`,
             // which is > 0 — the zero-recovery gate below cannot bind.
             require(totalQuote <= maxEthTotal, ExceedsMaxEth());
-            uint256 callerBalBefore = IERC20(l.token).balanceOf(from);
-            _executeWaterfall(ids, pays, from, loanId, maxEthTotal);
+            uint256 callerApplied = _executeWaterfall(ids, pays, from, loanId, maxEthTotal);
             // Panel fix #6 postcondition (see the shortfall branch): the
-            // gate is the caller's ACTUAL receipt, measured, not projected.
-            _requireReceived(l.token, from, callerBalBefore);
+            // gate is the caller LEG's actual receipt, measured, not
+            // projected — and (Wonder Full H-3 fix) the leg's own settled
+            // amount, not the holder's wallet delta.
+            _requireCallerReceived(callerApplied);
             emit CallExecuted(loanId, from, totalQuote);
             _settleSurrenderedToken(loanId, from);
         } else if (stakingManager.totalLockedPrincipal() > 0) {
@@ -1137,19 +1164,30 @@ contract PristineVault is ERC721, ReentrancyGuard {
             // moving the price): if the caller actually received nothing,
             // the WHOLE surrender reverts — claim, seniors and collateral
             // all untouched, no write-off recorded.
-            uint256 callerBalBefore = IERC20(l.token).balanceOf(from);
-            _settleShortfall(ids, pays, maxEthTotal, from, loanId);
-            _requireReceived(l.token, from, callerBalBefore);
+            uint256 callerApplied = _settleShortfall(ids, pays, maxEthTotal, from, loanId);
+            _requireCallerReceived(callerApplied);
             emit CallExecuted(loanId, from, ethBefore - liquidEth());
             _settleSurrenderedToken(loanId, from);
         }
         return this.onERC721Received.selector;
     }
 
-    /// @dev Panel fix #6's binding gate: the surrendering holder's token
-    ///      balance must have actually increased across settlement.
-    function _requireReceived(address token, address payee, uint256 balanceBefore) internal view {
-        require(IERC20(token).balanceOf(payee) > balanceBefore, SurrenderRecoversNothing());
+    /// @dev Panel fix #6's binding gate, as corrected by the Wonder Full
+    ///      review (H-3, Dec 28, 2026): the gate is the CALLER LEG's own
+    ///      settled amount — what the surrendering claim's own waterfall
+    ///      step actually paid its holder, returned by
+    ///      `_executeWaterfall` / `_settleShortfall`. The previous form
+    ///      compared the holder's whole wallet balance across settlement,
+    ///      so a holder who ALSO held a senior claim in the same token
+    ///      was credited by their senior leg in the same transaction and
+    ///      the gate passed even when the surrendered leg itself
+    ///      recovered exactly zero (dust exact-input leg, sequential
+    ///      price movement) — the surrender then settled terminally on a
+    ///      recovery that never happened. `_payClaim` transfers exactly
+    ///      the settled amount and reverts if the transfer fails, so a
+    ///      positive leg amount IS the caller's actual receipt.
+    function _requireCallerReceived(uint256 callerApplied) internal pure {
+        require(callerApplied > 0, SurrenderRecoversNothing());
     }
 
     /// @dev After a surrender executes: burn the instrument if its claim is
@@ -1197,9 +1235,8 @@ contract PristineVault is ERC721, ReentrancyGuard {
         Loan storage l = loans[loanId];
         if (liquidEth() >= totalQuote) {
             require(totalQuote <= maxEthTotal, ExceedsMaxEth());
-            uint256 callerBalBefore = IERC20(l.token).balanceOf(surrenderedBy);
-            _executeWaterfall(ids, pays, surrenderedBy, loanId, maxEthTotal);
-            _requireReceived(l.token, surrenderedBy, callerBalBefore);
+            uint256 callerApplied = _executeWaterfall(ids, pays, surrenderedBy, loanId, maxEthTotal);
+            _requireCallerReceived(callerApplied);
             delete pendingCall;
             emit CallExecuted(loanId, surrenderedBy, totalQuote);
             _settleSurrenderedToken(loanId, surrenderedBy);
@@ -1226,9 +1263,8 @@ contract PristineVault is ERC721, ReentrancyGuard {
             // execution reverts — the call stays pending (panel fix #1:
             // never a write-off on a failed execution), and the holder may
             // cancel or retry if prices recover.
-            uint256 callerBalBefore = IERC20(l.token).balanceOf(surrenderedBy);
-            _settleShortfall(ids, pays, maxEthTotal, surrenderedBy, loanId);
-            _requireReceived(l.token, surrenderedBy, callerBalBefore);
+            uint256 callerApplied = _settleShortfall(ids, pays, maxEthTotal, surrenderedBy, loanId);
+            _requireCallerReceived(callerApplied);
             delete pendingCall;
             emit CallExecuted(loanId, surrenderedBy, ethBefore - liquidEth());
             _settleSurrenderedToken(loanId, surrenderedBy);
@@ -1367,7 +1403,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
 
     function _waterfallStep(uint256 id, uint256 pay, address surrenderedBy, uint256 surrenderedId, uint256 budget)
         internal
-        returns (uint256 ethSpent)
+        returns (uint256 ethSpent, uint256 applied)
     {
         Loan storage l = loans[id];
         uint256 value = Math.min(budget, liquidEth());
@@ -1384,21 +1420,27 @@ contract PristineVault is ERC721, ReentrancyGuard {
         // Dec 28, 2026): a step that settles the claim in full now burns
         // its NFT inside _settle, after which holderOf would revert.
         address holder = _surrenderPayee(id, surrenderedId, surrenderedBy);
-        uint256 applied = _settle(id, pay);
+        applied = _settle(id, pay);
         _payClaim(id, holder, applied);
         emit ClaimPaid(id, borrower, holder, applied, ethSpent, l.status == LoanStatus.Repaid);
     }
 
+    /// @dev Returns the CALLER LEG's own settled amount (Wonder Full fix,
+    ///      Dec 28, 2026 — review H-3): the zero-recovery gate binds on
+    ///      what the surrendering claim's own step actually paid its
+    ///      holder, never on the holder's wallet delta (see the gate in
+    ///      `onERC721Received`).
     function _executeWaterfall(
         uint256[] memory ids,
         uint256[] memory pays,
         address surrenderedBy,
         uint256 surrenderedId,
         uint256 maxEthTotal
-    ) internal {
+    ) internal returns (uint256 callerApplied) {
         uint256 budget = maxEthTotal;
         for (uint256 k = 0; k < ids.length; k++) {
-            uint256 ethSpent = _waterfallStep(ids[k], pays[k], surrenderedBy, surrenderedId, budget);
+            (uint256 ethSpent, uint256 applied) = _waterfallStep(ids[k], pays[k], surrenderedBy, surrenderedId, budget);
+            if (ids[k] == surrenderedId) callerApplied = applied;
             budget -= ethSpent;
         }
     }
@@ -1410,13 +1452,17 @@ contract PristineVault is ERC721, ReentrancyGuard {
     ///      Claims junior to the caller are untouched and keep their priority
     ///      (documented in REALITY.md). No enforcement fee is taken on amounts
     ///      recovered here either (clean stack, Dec 26, 2026).
+    /// @dev Returns the CALLER LEG's own settled amount (Wonder Full fix,
+    ///      Dec 28, 2026 — review H-3), exactly as `_executeWaterfall`
+    ///      does: the amount the surrendering claim's own step paid its
+    ///      holder (0 when its step was never reached or bought nothing).
     function _settleShortfall(
         uint256[] memory ids,
         uint256[] memory pays,
         uint256 spendCap,
         address surrenderedBy,
         uint256 surrenderedId
-    ) internal {
+    ) internal returns (uint256 callerApplied) {
         uint256 spent;
         for (uint256 k = 0; k < ids.length; k++) {
             uint256 id = ids[k];
@@ -1431,6 +1477,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
                 // claim NFT inside _settle (Dec 28, 2026).
                 address holder = _surrenderPayee(id, surrenderedId, surrenderedBy);
                 uint256 applied = _settle(id, pays[k]);
+                if (id == surrenderedId) callerApplied = applied;
                 _payClaim(id, holder, applied);
                 emit ClaimPaid(id, borrower, holder, applied, ethNeeded, l.status == LoanStatus.Repaid);
             } else {
@@ -1446,6 +1493,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
                         // _settle and holderOf would revert after it.
                         address holder = _surrenderPayee(id, surrenderedId, surrenderedBy);
                         appliedHere = _settle(id, tokensOut);
+                        if (id == surrenderedId) callerApplied = appliedHere;
                         _payClaim(id, holder, appliedHere);
                         emit ClaimPaid(id, borrower, holder, appliedHere, budget, l.status == LoanStatus.Repaid);
                     }
@@ -1468,7 +1516,7 @@ contract PristineVault is ERC721, ReentrancyGuard {
                         _writeOff(ids[j]);
                     }
                 }
-                return;
+                return callerApplied;
             }
         }
     }

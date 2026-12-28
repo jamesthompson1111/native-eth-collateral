@@ -48,27 +48,36 @@ contract VerifySsvTest is Test {
     function _provision(uint8 t, uint256 amount) internal { manager.provisionValidator(_pk(t), bytes("shares"), _sig(t), amount); }
     function _stake(uint256 a) internal returns (uint256) { vm.prank(vaultEoa); return manager.stake{value: a}(a); }
     function _deliver(uint256 a) internal { (bool ok,) = address(manager).call{value: a}(""); require(ok); }
+    /// @dev Reconciliation is vault/owner-only since the Wonder Full C-2
+    ///      fix (Dec 28, 2026); attributions are driven as the vault.
+    function _reconcile(uint256 pid, uint256 a) internal { vm.prank(vaultEoa); manager.reconcileArrival(pid, a); }
 
-    // F3 (FIXED): a 1-wei permissionless attribution no longer completes
-    // an exit — attribution accumulates against the recorded expectation,
-    // the real sweep still reconciles on top of the dust, and the exit
-    // completes for its real principal. Nothing is stranded.
+    // F3 (FIXED, extended by the Wonder Full C-2 fix, Dec 28, 2026):
+    // attribution is no longer permissionless at all — a stranger's
+    // reconcile reverts; the vault's own dust attribution is just a
+    // partial attribution against the recorded expectation; and the
+    // real sweep still reconciles on top of the dust, completing for
+    // its real principal. Nothing is stranded.
     function testF3_DustAttributionCannotCloseExit_RealSweepStillLands() public {
         _provision(0x41, 32 ether); manager.seedRunway{value: SEED}();
         _stake(32 ether);
         vm.prank(vaultEoa); manager.requestExit(0);
-        // ATTACKER sends 1 wei and attributes it — it is now just a
-        // partial attribution against a 32 ETH expectation.
+        // ATTACKER sends 1 wei and tries to attribute it: reverts — only
+        // the vault or the owner may reconcile (C-2).
         vm.deal(stranger, 1 ether);
         vm.prank(stranger); (bool ok,) = address(manager).call{value: 1 wei}(""); assertTrue(ok);
-        vm.prank(stranger); manager.reconcileArrival(0, 1 wei);
+        vm.prank(stranger);
+        vm.expectRevert(SsvStakingManager.OnlyVaultOrOwner.selector);
+        manager.reconcileArrival(0, 1 wei);
+        // The VAULT attributes the dust: a partial attribution only.
+        _reconcile(0, 1 wei);
         assertFalse(manager.exitReady(0)); // NOT ready
         vm.prank(vaultEoa);
         vm.expectRevert(SsvStakingManager.ExitNotArrived.selector);
         manager.completeExit(0); // cannot complete on dust
         // The real 32 ETH sweep arrives and reconciles ON TOP of the dust.
         _deliver(32 ether);
-        manager.reconcileArrival(0, 32 ether);
+        _reconcile(0, 32 ether);
         assertTrue(manager.exitReady(0));
         uint256 before = vaultEoa.balance;
         vm.prank(vaultEoa); (uint256 pp, uint256 rp) = manager.completeExit(0);
@@ -88,10 +97,11 @@ contract VerifySsvTest is Test {
         _stake(32 ether);
         vm.prank(vaultEoa); manager.requestExit(0);
         _deliver(32 ether);
-        manager.reconcileArrival(0, 32 ether);
+        _reconcile(0, 32 ether);
         vm.prank(vaultEoa); manager.completeExit(0);
         // A late 5 ETH sweep for the completed position has no expectation.
         _deliver(5 ether);
+        vm.prank(vaultEoa);
         vm.expectRevert(SsvStakingManager.NothingToReconcile.selector);
         manager.reconcileArrival(0, 5 ether);
         assertEq(manager.unattributedBalance(), 5 ether); // visible, accounted
@@ -111,7 +121,7 @@ contract VerifySsvTest is Test {
         _stake(32 ether);
         vm.prank(vaultEoa); manager.requestExit(0);
         _deliver(20 ether); // 62.5% of expectation — real money, below the floor
-        manager.reconcileArrival(0, 20 ether);
+        _reconcile(0, 20 ether);
         assertFalse(manager.exitReady(0));
         vm.prank(vaultEoa); manager.acceptShortExit(0); // vault attests finality
         assertTrue(manager.exitReady(0));
@@ -151,7 +161,7 @@ contract VerifySsvTest is Test {
         uint256 pid = _stake(33 ether);
         manager.requestHarvest{value: 1}(pid, 1_000_000_000); // the 1 ETH surplus: allowed
         _deliver(1 ether);
-        manager.reconcileArrival(pid, 1 ether);
+        _reconcile(pid, 1 ether);
         assertEq(manager.pendingRewards(pid), 1 ether);
         // The surplus is spent: a second harvest would touch the floor.
         vm.expectRevert(SsvStakingManager.HarvestTooLarge.selector);
@@ -166,7 +176,7 @@ contract VerifySsvTest is Test {
         _stake(64 ether);
         manager.requestHarvest{value: 1}(0, 32_000_000_000); // 32 ETH — the full above-floor surplus
         _deliver(32 ether);
-        manager.reconcileArrival(0, 32 ether);
+        _reconcile(0, 32 ether);
         assertEq(manager.pendingRewards(0), 32 ether);
         vm.expectRevert(SsvStakingManager.HarvestTooLarge.selector);
         manager.requestHarvest{value: 1}(0, 1_000_000_000); // any more would dip below the floor
@@ -180,7 +190,7 @@ contract VerifySsvTest is Test {
         manager.requestHarvest{value: 1}(0, 1_000_000_000); // 1 ETH harvest in flight
         vm.prank(vaultEoa); manager.requestExit(0);
         _deliver(65 ether); // ONE combined sweep: 64 principal + the 1 ETH harvest
-        manager.reconcileArrival(0, 65 ether);
+        _reconcile(0, 65 ether);
         assertTrue(manager.exitReady(0));
         uint256 before = vaultEoa.balance;
         vm.prank(vaultEoa); (uint256 pp, uint256 rp) = manager.completeExit(0); // no longer blocked

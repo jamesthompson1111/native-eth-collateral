@@ -1929,3 +1929,179 @@ should not be an nft left."**
   in AR (with `dir=rtl`).
 - **Files changed (add to the Dec 28 push bundle):**
   `web/index.html`, `web/i18n.js`, `REALITY.md`. No GitHub push made.
+
+## Wonder Full fix generation — Dec 28, 2026 (code-review fixes, Sepolia)
+
+The Wonder Full code review of Dec 28, 2026 (full text:
+`~/workspace/pristine/reviews/wonder-full-code-review-2026-12-28.md`;
+verification pass:
+`~/workspace/pristine/reviews/wonder-full-code-review-verify-2026-12-28.md`)
+left a set of CONFIRMED findings. This generation fixes them —
+math/binding/validation only, under the structure freeze (no
+mechanism redesign; mitigated and false findings untouched). New
+Sepolia generation deployed the same day; the burn2 generation's
+factory (`0x4E1C…D45a3`) is superseded.
+
+### The fixes (file:line in the current sources)
+
+- **C-2 (Critical) — `reconcileArrival` could fabricate receipt.**
+  Two of the three sub-flaws are fixed in
+  `src/SsvStakingManager.sol`: (1) reconciliation is now
+  `onlyVaultOrOwner` (:765, modifier :239) — attribution decides what
+  counts as "actually received", so it is bound to the vault / the
+  manager's owner, the same binding `triggerExitEip7002` and
+  `recoverStranded` already used. (Strict `onlyVault` was NOT used:
+  `PristineVault` exposes no reconcile passthrough, so a vault-only
+  gate would make the function uncallable on factory-made vaults —
+  the vault-or-owner binding is the file's own established pattern
+  for operator actions.) (2) `unattributedBalance` (:978) now deducts
+  EVERY position's attributed `exitProceeds`, not only positions
+  whose `exitProceedsReceived` flag had flipped — the same wei can
+  never be attributed twice, across positions or calls.
+  **The third sub-item — a hard cap of cumulative attribution at
+  `expectedExitProceeds` — was NOT applied, deliberately:** a real
+  sweep is the expectation PLUS realized yield, and the
+  excess-over-principal is exactly what `completeExit` pays as
+  rewards (the vault's staking-spread flow, and the combined-sweep
+  path of panel fix #9k where an in-flight harvest returns inside
+  the exit sweep, both depend on above-expectation attribution —
+  see `testAutoStakedYieldSpreadFromYieldOnly`). A hard cap would
+  strand that yield in the manager, and on factory-made clones
+  neither the vault nor the factory has a `recoverStranded`
+  passthrough to free it. The expectation still governs completion
+  (90% floor, `acceptShortExit`). This is a judgment call against
+  the review's literal suggestion, recorded here for the owner.
+- **H-1 — permit funding not bound to the offer.**
+  `PristineVault.fundOfferWithPermits` (:594) now binds a presented
+  permit three ways: (a) `value >= principal` of THIS offer; (b) the
+  permit must have taken effect — the post-permit allowance must
+  equal the permit value exactly (EIP-2612 semantics), which defeats
+  tokens whose `permit` silently no-ops on a bad signature; (c)
+  after the funding pull, the allowance must have dropped by at
+  least the principal, proving the disbursement rode on THIS permit
+  rather than an unrelated standing allowance (unlimited permits
+  exempt from (c) — infinite allowances are not decremented by
+  design, and the signed unbounded value is itself the binding).
+- **H-3 — zero-recovery gate measured the holder's wallet delta.**
+  `_executeWaterfall` (:1433) and `_settleShortfall` (:1459) now
+  return the CALLER LEG's own settled amount (`_waterfallStep`
+  :1404 also returns its `applied`), and all four gate sites check
+  it via `_requireCallerReceived` (:1189) instead of comparing the
+  surrendering holder's whole token balance. A holder who also
+  holds a senior same-token claim is no longer passed by their
+  senior leg's payment when their own leg recovered zero.
+  **Recorded consequence:** in Cash's single-pass waterfall, a
+  non-caller senior can only be written off short in a settlement
+  whose caller recovers zero (the waterfall reaches a senior
+  shortfall only after the caller's recovery is already exhausted)
+  — so the corrected gate forecloses the non-caller write-off shape
+  that the burn-on-settlement generation's
+  `testWriteOffBurnsNonCallerClaim` exercised through the masking.
+  That test now asserts the refusal; the `_writeOff` + `_burnClaim`
+  machinery is unchanged and still fires wherever a settlement
+  satisfies the gate (and on every full settlement, as before).
+  (Pristine Sol's paged settlement does not have this interaction:
+  its caller recovery accumulates across pages.)
+- **H-9 — per-position reward claims were spendable by maintenance.**
+  `SsvStakingManager` now tracks `reservedRewards` (:164) — the sum
+  of all non-completed positions' credited `harvestedRewards` — and
+  every pool spend (runway top-ups, stake registration attach,
+  EIP-7002 fees in `requestHarvest` / `_tryTriggerFullExit` /
+  `_tryOpportunisticHarvest`) is capped at the unreserved surplus
+  `_freeRewards()` (:168). `completeExit` (:1086) pays the position's
+  credited harvests IN FULL (the old `min(harvestedRewards,
+  rewardsPool)` silently shorted positions whose credits had been
+  spent). Consequence, by design: in-flow runway maintenance is now
+  funded by the seed and by unreserved surplus only (e.g.
+  `requestHarvest` excess value), never by an outstanding claim.
+- **H-10 — exit settlement stall paths.** (a) The in-flow runway
+  top-up inside `reconcileArrival` / `completeExit` now runs through
+  `_safeTopUpRunwayFromPool` (:495), which swallows failures from the
+  top-up's SSV views reads (they sit outside the deposit's own
+  try/catch); `_syncSnapshotBalance` (:431) likewise swallows a
+  views revert on its read-back. A reverting SSV views contract can
+  no longer brick reconciliation or exit completion. (b)
+  `acceptShortExit` (:835) no longer requires `exitProceeds > 0`:
+  a genuinely zero-proceeds exit (total slash) is attestable and
+  completable, and the attestation also writes off a residual
+  `harvestInFlightWei` marker (whose short/zero delivery otherwise
+  blocked `completeExit` permanently).
+- **Cash 5 H1 — `VaultDeployer.deployVault` was unauthenticated.**
+  `src/VaultDeployer.sol`: the deployer records its creator as
+  `factory` (:59) and `deployVault` is `onlyFactory` (:63, :112) —
+  vaults can only be created through `PristineFactory`, so no one
+  can mint a vault with an arbitrary `admin` outside the factory's
+  borrower bookkeeping.
+
+### Tests
+
+Full suite: **140 passed / 0 failed / 8 skipped** (baseline was
+132 / 0 / 8). New regression file `test/WonderFullFixes.t.sol`
+(8 tests: same-wei double attribution, stranger reconcile,
+zero-proceeds exit, views-revert completion, deployer factory-only,
+smaller-value permit, no-op permit, caller-leg gate). Existing
+tests updated where the fixes changed the behavior they asserted:
+`test/SsvStakingManager.t.sol` (reconciles now driven as the vault;
+the runway top-up test rewritten as
+`testRunwayTopUpCannotSpendCreditedRewards`; in-flow maintenance
+tests re-based on unreserved surplus), `test/verify/VerifySsv.t.sol`
+(F3 stranger attribution now reverts; attributions driven as the
+vault), `test/SsvFactoryFixture.sol` (`deliverArrival` drives the
+vault), `test/Pristine.t.sol` (`testWriteOffBurnsNonCallerClaim`
+now asserts the H-3 refusal — see above). `src/VaultInitCode.sol`
+regenerated for the new vault (creation code 25,067 bytes);
+`hidden_files/regen_initcode.py` header updated to name this
+generation.
+
+### Deployment (Sepolia, Dec 28, 2026)
+
+Step-by-step `cast send` via publicnode, every receipt asserted;
+record: `hidden_files/wf-deployment.json`, script
+`hidden_files/deploy_wf.py`. Reused from the netting generation:
+the four test tokens, the MockSwapAdapter, the SSV mock stack.
+NEW this generation: the SsvStakingManager implementation (its
+code changed) and the factory.
+
+- **SsvStakingManager impl:** `0x98a978B70E81c058D560ec3c67d69B184baD8941`
+  (tx `0x0f1fd224d59dad1b46cbaf81359c8bc8566b6da0c35be8f744a19ff691defccb`)
+- **Factory:** `0xf253b95F6Cbf80EA8508d485234a0Ec50Cf4e620`
+  (tx `0x93231e84ee5fcc1ec4eb95e5867af4085fea02cd9ad8e77789148380ba186d49`;
+  `feeRecipient` verified on-chain = Pristine wallet
+  `0x77efa13fd649f658ed7b6529ea816ddf292bb83e`)
+- **DemoVault:** `0xb1901ca3b3018077c38aef80e41835d027e580b7`,
+  manager clone `0xC944E76242B082f888F465695a779C7BeCba3eb9`;
+  tUSDC / tEURC / tWBTC / tWSOL all allowlisted.
+- **Smokes** (`hidden_files/smokes_wf.py`, record
+  `hidden_files/wf-smokes.json`) — the burn paths re-verified on
+  this generation: **A** (fresh vault `0x7002d642D71F40Ed3dB8dED3152D9038e5375895`):
+  junior surrender paid the senior 20,000,000 in full and BURNED the
+  senior's claim NFT; the junior settled by write-off (shortfall
+  4,875,374 recorded in loan state) and its NFT burned too.
+  **B** (DemoVault): partial `repayDirect` left the claim NFT alive;
+  the completing repayment burned it, lender made whole.
+  **C**: the 25 tEURC / 500 bps / 1-year demo offer is open on the
+  DemoVault for the board. (Smoke A's createVault receipt poll hit
+  the known transient publicnode IncompleteRead; the vault was
+  recovered and verified on-chain, borrower == A. Wallet A was
+  topped up 0.03 ETH from the deployer for its collateral deposit.)
+- **API repointed:** droplet env `FACTORY_ADDRESS` for
+  `pristine-cash-api` + `pristine-cash-mcp` →
+  `0xf253b95F6Cbf80EA8508d485234a0Ec50Cf4e620`, both services
+  restarted and active; `GET /protocol` on api.pristine.cash
+  returns the new factory, the Pristine-wallet fee recipient and
+  `vaultCount: 2`, and the DemoVault's loans read cleanly (smoke
+  B's loan shows repaid/burned). `api/src/chain.js`'s
+  `DEFAULT_FACTORY_ADDRESS` was updated to the new factory in the
+  repo as well (the droplet env override and the source default now
+  agree).
+
+- **Files changed (add to the Dec 28 push bundle):**
+  `src/SsvStakingManager.sol`, `src/PristineVault.sol`,
+  `src/VaultDeployer.sol`, `src/VaultInitCode.sol`,
+  `api/src/chain.js`,
+  `test/WonderFullFixes.t.sol`, `test/SsvStakingManager.t.sol`,
+  `test/verify/VerifySsv.t.sol`, `test/SsvFactoryFixture.sol`,
+  `test/Pristine.t.sol`, `REALITY.md`. Deployment records stay
+  local in `hidden_files/` (`deploy_wf.py`, `smokes_wf.py`,
+  `wf-deployment.json`, `wf-smokes.json`), as with every prior
+  generation. No GitHub push made.

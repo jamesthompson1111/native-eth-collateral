@@ -743,21 +743,25 @@ contract PristineTest is Test, SsvFactoryFixture {
         assertEq(vault.debtOf(junior), 0);
     }
 
-    /// @notice BURN-ON-SETTLEMENT (owner-directed, Dec 28, 2026): a loan
-    ///         that settles by WRITE-OFF leaves no claim NFT either —
-    ///         including a NON-caller claim written off by the
-    ///         full-shortfall step, whose holder never surrendered it.
-    ///         With a fixed-price adapter that path is unreachable (the
-    ///         zero-recovery projection prices every senior in full),
-    ///         so this scenario runs on a drifting adapter: the senior's
-    ///         exact-output buy triples the price, the middle senior
-    ///         step re-quotes past the remaining budget mid-waterfall,
-    ///         and the shortfall step writes the middle claim off.
-    ///         lenderB holds BOTH the middle claim and the surrendered
-    ///         junior claim, so its measured receipt (the middle
-    ///         claim's partial payment) passes the binding zero-
-    ///         recovery postcondition while the middle claim itself is
-    ///         written off unsurrendered.
+    /// @notice SUPERSEDED by the Wonder Full H-3 fix (Dec 28, 2026).
+    ///         This scenario was built for burn-on-settlement: a
+    ///         NON-caller claim (the middle) written off by the
+    ///         full-shortfall step, its NFT burned unsurrendered. Its
+    ///         settlement depended on the zero-recovery gate measuring
+    ///         the holder's WALLET delta: lenderB holds both the middle
+    ///         claim and the surrendered junior, so the middle leg's
+    ///         partial payment passed the postcondition while the
+    ///         caller's own (junior) leg recovered exactly zero. The
+    ///         Wonder Full review confirmed that masking as the H-3
+    ///         flaw, and the gate now measures the caller LEG's own
+    ///         settled amount — so this surrender is REFUSED outright
+    ///         and nothing settles. (Consequence, recorded in
+    ///         REALITY.md: in a single-pass waterfall a non-caller
+    ///         senior can only be written off short in a settlement
+    ///         whose caller recovers zero, so the corrected gate
+    ///         forecloses that shape entirely; the non-caller burn
+    ///         machinery remains for settlements that do satisfy the
+    ///         gate, and full settlements still burn as before.)
     function testWriteOffBurnsNonCallerClaim() public {
         PristineVault vault = makeDriftVault();
         uint256 senior = makeLoan(lenderA, vault, usdc, 40_000e6, 0);
@@ -767,30 +771,27 @@ contract PristineTest is Test, SsvFactoryFixture {
 
         uint256 middleTid = vault.claimTokenId(middle);
         assertEq(vault.ownerOf(middleTid), lenderB);
-
-        surrenderMaxEth(vault, lenderB, junior, 0, 1_000 ether);
-
-        // Senior bought first at the pre-drift rate and paid in full.
-        assertEq(usdc.balanceOf(lenderA), 40_000e6);
-        assertEq(statusOf(vault, senior), uint256(PristineVault.LoanStatus.Repaid));
-        // The senior's buy tripled the price: the middle step re-quoted
-        // at 30 ETH against the 11 ETH left, bought what that bought
-        // (11 ETH at the drifted rate), and the shortfall step wrote
-        // the middle claim off. It was never surrendered — yet no NFT
-        // remains for it; the loss record lives in loan state.
-        uint256 expectedTokens = (11 ether * 1e18) / (USDC_RATE * 3);
-        assertGt(expectedTokens, 0);
-        assertEq(usdc.balanceOf(lenderB), expectedTokens);
-        assertEq(statusOf(vault, middle), uint256(PristineVault.LoanStatus.ResolvedUnrecovered));
-        (,,,,,,,,, uint256 midShortfall,,) = vault.loans(middle);
-        assertEq(midShortfall, 20_000e6 - expectedTokens);
-        vm.expectRevert();
-        vault.ownerOf(middleTid);
-        // The caller's own claim settled by write-off too — also burned.
-        assertEq(statusOf(vault, junior), uint256(PristineVault.LoanStatus.ResolvedUnrecovered));
         uint256 juniorTid = vault.claimTokenId(junior);
-        vm.expectRevert();
-        vault.ownerOf(juniorTid);
+
+        // The surrender is refused: the caller's own leg recovers zero
+        // once the senior's buy triples the price (the middle step eats
+        // the remaining budget and the junior leg buys nothing).
+        vm.prank(lenderB);
+        vm.expectRevert(PristineVault.SurrenderRecoversNothing.selector);
+        vault.safeTransferFrom(lenderB, address(vault), juniorTid, abi.encode(uint256(0), uint256(1_000 ether)));
+
+        // NOTHING settled: no payment, no write-off, no burn — every
+        // claim is still Active, every NFT still with its holder, and
+        // the collateral is untouched.
+        assertEq(usdc.balanceOf(lenderA), 0);
+        assertEq(usdc.balanceOf(lenderB), 0);
+        assertEq(statusOf(vault, senior), uint256(PristineVault.LoanStatus.Active));
+        assertEq(statusOf(vault, middle), uint256(PristineVault.LoanStatus.Active));
+        assertEq(statusOf(vault, junior), uint256(PristineVault.LoanStatus.Active));
+        assertEq(vault.ownerOf(middleTid), lenderB);
+        assertEq(vault.ownerOf(juniorTid), lenderB);
+        assertEq(vault.totalShortfall(), 0);
+        assertEq(vault.liquidEth(), 31 ether);
     }
 
     /// @notice ZERO-RECOVERY GATE, pending path: collateral is mostly

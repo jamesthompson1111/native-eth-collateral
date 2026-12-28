@@ -104,11 +104,14 @@ abstract contract SsvFactoryFixture is Test {
     /// @notice Simulate a beacon sweep landing on the manager and
     ///         attribute it to the position expecting it (the real flow:
     ///         proceeds arrive unattributed at the manager's 0x02
-    ///         credentials; any observer may reconcile them).
+    ///         credentials). Since the Wonder Full C-2 fix (Dec 28, 2026)
+    ///         reconciliation is vault/owner-only, the attribution here
+    ///         is driven as the vault itself.
     function deliverArrival(PristineVault vault, uint256 positionId, uint256 amount) internal {
         SsvStakingManager m = ssvManagerOf(vault);
         (bool ok,) = address(m).call{value: amount}("");
         require(ok, "fixture: arrival delivery failed");
+        vm.prank(address(vault));
         m.reconcileArrival(positionId, amount);
     }
 }

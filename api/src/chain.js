@@ -22,7 +22,7 @@ import { FACTORY_ABI, VAULT_ABI, VAULT_EVENTS_ABI, ERC20_ABI } from "./abi.js";
 export const CHAIN_ID = 11155111;
 export const NETWORK = "sepolia";
 export const DEFAULT_RPC_URL = "https://sepolia.drpc.org";
-export const DEFAULT_FACTORY_ADDRESS = "0x4E1CAc95cb0CfcC1fb3A2Ff7d3f473b50b9D45a3";
+export const DEFAULT_FACTORY_ADDRESS = "0xf253b95F6Cbf80EA8508d485234a0Ec50Cf4e620";
 // Block the current factory + demo vault were deployed in (the
 // burn-on-repayment redeploy, see REALITY.md). Offer enumeration scans
 // OfferProposed logs starting here.

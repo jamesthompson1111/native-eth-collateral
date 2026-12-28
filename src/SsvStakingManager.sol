@@ -151,6 +151,24 @@ contract SsvStakingManager is Ownable, IStakingManager {
     ///         the bill that earns it.
     uint256 public rewardsPool;
 
+    /// @notice The part of `rewardsPool` that is already spoken for: the
+    ///         sum of every non-completed position's credited
+    ///         `harvestedRewards` (Wonder Full fix, Dec 28, 2026 — review
+    ///         H-9). Credited harvests are a position's claim, not a
+    ///         spendable balance: runway top-ups, EIP-7002 fees and stake
+    ///         registration attach may only spend the UNRESERVED surplus
+    ///         (`rewardsPool - reservedRewards`), so a position's claim
+    ///         always pays in full at its exit completion regardless of
+    ///         what maintenance ran before it. Invariant:
+    ///         `rewardsPool >= reservedRewards` at all times.
+    uint256 public reservedRewards;
+
+    /// @dev Rewards the maintenance flows may actually spend: the pool
+    ///      net of every outstanding position claim.
+    function _freeRewards() internal view returns (uint256) {
+        return rewardsPool > reservedRewards ? rewardsPool - reservedRewards : 0;
+    }
+
     Position[] public positions;
     ValidatorSlot[] internal _slots;
     uint256 public nextSlot;
@@ -215,6 +233,11 @@ contract SsvStakingManager is Ownable, IStakingManager {
 
     modifier onlyVault() {
         require(msg.sender == vault, OnlyVault());
+        _;
+    }
+
+    modifier onlyVaultOrOwner() {
+        require(msg.sender == vault || msg.sender == owner(), OnlyVaultOrOwner());
         _;
     }
 
@@ -407,7 +430,15 @@ contract SsvStakingManager is Ownable, IStakingManager {
     ///         is never done standalone.)
     function _syncSnapshotBalance() internal {
         if (!_configured) return;
-        clusterSnapshot.balance = clusterBalance();
+        // Wonder Full fix (Dec 28, 2026 — review H-10): the read-back is a
+        // VIEW call into SSV's views contract; if it ever reverts, the
+        // sync must not revert the host flow with it (this runs inside
+        // exit completion, after the payout). The stored balance simply
+        // stays stale for the next interaction to refresh — the same
+        // skip-silently discipline as every other maintenance step here.
+        try ssvViews.getBalance(address(this), _operatorIds, clusterSnapshot) returns (uint256 bal) {
+            clusterSnapshot.balance = bal;
+        } catch {}
     }
 
     /// @notice The cluster's effective SSV balance right now (after accrued fees).
@@ -454,6 +485,17 @@ contract SsvStakingManager is Ownable, IStakingManager {
         return _topUpRunwayFromPool();
     }
 
+    /// @dev Failure-swallowing wrapper for the in-flow call sites
+    ///      (Wonder Full fix, Dec 28, 2026 — review H-10): the top-up
+    ///      reads SSV views (`runwayShortfall` → `clusterBalance` →
+    ///      `getBalance`) OUTSIDE the deposit's own try/catch, so a views
+    ///      revert would otherwise brick the host flow (reconciliation,
+    ///      exit completion). In-flow maintenance may fail silently; it
+    ///      may never block settlement.
+    function _safeTopUpRunwayFromPool() internal {
+        try this.topUpRunway() returns (uint256) {} catch {}
+    }
+
     /// @dev The runway top-up itself, shared by the external accelerator
     ///      above and the in-flow maintenance that runs inside
     ///      `reconcileArrival` and `completeExit` (owner directive, Dec 27,
@@ -467,7 +509,11 @@ contract SsvStakingManager is Ownable, IStakingManager {
     function _topUpRunwayFromPool() internal returns (uint256 toppedUp) {
         uint256 shortfall = runwayShortfall();
         if (shortfall == 0) return 0;
-        toppedUp = shortfall < rewardsPool ? shortfall : rewardsPool;
+        // Wonder Full fix (Dec 28, 2026 — review H-9): only the UNRESERVED
+        // surplus is spendable — credited position harvests are claims,
+        // not maintenance funds (see `reservedRewards`).
+        uint256 free = _freeRewards();
+        toppedUp = shortfall < free ? shortfall : free;
         if (toppedUp == 0) return 0;
         rewardsPool -= toppedUp;
         try ssvNetwork.deposit{value: toppedUp}(address(this), _operatorIds, clusterSnapshot) {
@@ -550,9 +596,12 @@ contract SsvStakingManager is Ownable, IStakingManager {
 
         // Registration funding: top the cluster toward its runway target
         // from harvested rewards if any are on hand (the seed covers the
-        // bootstrap; see seedRunway / topUpRunway).
+        // bootstrap; see seedRunway / topUpRunway). Only the unreserved
+        // surplus may attach (Wonder Full H-9 fix — credited position
+        // harvests are claims, not maintenance funds).
         uint256 shortfall = runwayShortfall();
-        uint256 attach = shortfall < rewardsPool ? shortfall : rewardsPool;
+        uint256 free = _freeRewards();
+        uint256 attach = shortfall < free ? shortfall : free;
         if (attach > 0) rewardsPool -= attach;
         ssvNetwork.registerValidator{value: attach}(slot.pubkey, _operatorIds, slot.sharesData, clusterSnapshot);
         clusterSnapshot.validatorCount += 1;
@@ -651,7 +700,9 @@ contract SsvStakingManager is Ownable, IStakingManager {
         uint256 fee = _withdrawalFee();
         uint256 fromValue = msg.value < fee ? msg.value : fee;
         uint256 fromPool = fee - fromValue;
-        require(fromPool <= rewardsPool, InsufficientRewards());
+        // Only the unreserved surplus may pay the fee (Wonder Full H-9
+        // fix): credited position harvests are claims, not fee funds.
+        require(fromPool <= _freeRewards(), InsufficientRewards());
         rewardsPool -= fromPool;
         if (msg.value > fee) rewardsPool += msg.value - fee;
         feePaid = fee;
@@ -697,7 +748,21 @@ contract SsvStakingManager is Ownable, IStakingManager {
     ///      and the exit proceeds clears the in-flight marker and the
     ///      exit can complete — the two accounting paths no longer lock
     ///      each other.
-    function reconcileArrival(uint256 positionId, uint256 amount) external {
+    /// @dev Wonder Full fix (Dec 28, 2026 — review C-2): reconciliation is
+    ///      no longer permissionless. Attribution decides what counts as
+    ///      "actually received" for exit completion, so the caller must be
+    ///      the vault or the manager's owner (the same binding
+    ///      `triggerExitEip7002` / `recoverStranded` already use) — a
+    ///      stranger can no longer fabricate a receipt against ETH that
+    ///      happens to be sitting here. And `unattributedBalance` now
+    ///      deducts EVERY position's attributed proceeds (see there), so
+    ///      the same wei can never be attributed twice. (On the review's
+    ///      `expectedExitProceeds` cap suggestion, see the note in the
+    ///      exit branch below: a hard cap is incompatible with the
+    ///      ratified yield-at-completion design and was not applied;
+    ///      the expectation still governs completion through the 90%
+    ///      floor and `acceptShortExit`.)
+    function reconcileArrival(uint256 positionId, uint256 amount) external onlyVaultOrOwner {
         require(amount > 0, NothingToReconcile());
         require(amount <= unattributedBalance(), ReconcileExceedsUnattributed());
         Position storage p = positions[positionId];
@@ -708,23 +773,44 @@ contract SsvStakingManager is Ownable, IStakingManager {
                 p.harvestInFlightWei -= harvestPart;
                 p.harvestedRewards += harvestPart;
                 rewardsPool += harvestPart;
+                reservedRewards += harvestPart;
                 rest -= harvestPart;
                 emit HarvestCredited(positionId, harvestPart);
             }
             if (rest > 0) {
+                // NOTE (Wonder Full C-2, Dec 28, 2026): cumulative
+                // attribution is deliberately NOT hard-capped at
+                // `expectedExitProceeds`. The expectation (principal less
+                // harvests taken) governs COMPLETION — the 90% floor
+                // below, `acceptShortExit` for deep shorts — but a real
+                // sweep is the expectation PLUS realized yield, and the
+                // excess-over-principal is exactly what `completeExit`
+                // pays as rewards (the vault's staking-spread flow is
+                // built on it, as is the combined-sweep path of panel fix
+                // #9k, where the in-flight harvest returns inside the
+                // exit sweep). A hard cap would strand that yield in
+                // this contract: on factory-made clones neither the vault
+                // nor the factory has a `recoverStranded` passthrough to
+                // free it. The fabrication the review confirmed is closed
+                // instead by the two binding fixes above: reconciliation
+                // is vault/owner-only, and `unattributedBalance` deducts
+                // every attribution, so credited proceeds are always
+                // backed by ETH that actually arrived and is not already
+                // spoken for.
                 p.exitProceeds += rest;
                 if (p.exitProceeds >= _exitCompletionFloor(p)) {
                     p.exitProceedsReceived = true;
                 }
                 emit ExitProceedsReceived(positionId, p.exitProceeds);
             }
-            _topUpRunwayFromPool();
+            _safeTopUpRunwayFromPool();
         } else if (p.harvestInFlightWei > 0 && amount <= p.harvestInFlightWei) {
             p.harvestInFlightWei -= amount;
             p.harvestedRewards += amount;
             rewardsPool += amount;
+            reservedRewards += amount;
             emit HarvestCredited(positionId, amount);
-            _topUpRunwayFromPool();
+            _safeTopUpRunwayFromPool();
             _tryOpportunisticHarvest(positionId, amount);
         } else {
             revert NothingToReconcile();
@@ -749,7 +835,20 @@ contract SsvStakingManager is Ownable, IStakingManager {
     function acceptShortExit(uint256 positionId) external onlyVault {
         Position storage p = positions[positionId];
         require(p.state == IStakingManager.PositionState.Exiting, NotExiting());
-        require(!p.exitProceedsReceived && p.exitProceeds > 0, ExitNotArrived());
+        // Wonder Full fix (Dec 28, 2026 — review H-10): a genuinely
+        // ZERO-proceeds exit (total slash — the sweep is 0 wei) must also
+        // be attestable. The old `exitProceeds > 0` requirement made such
+        // an exit uncompletable forever: `exitReady` never flipped and the
+        // position could never close. The vault's attestation is the
+        // evidence of finality in both cases — it asserts nothing more is
+        // coming, for the exit sweep AND for any harvest still marked in
+        // flight (whose short/zero delivery is exactly what left the
+        // marker set and blocked `completeExit`'s
+        // `harvestInFlightWei == 0` gate). The residual in-flight marker
+        // is therefore written off by the same attestation; the credited
+        // harvests, if any, are unaffected and still pay at completion.
+        require(!p.exitProceedsReceived, ExitNotArrived());
+        p.harvestInFlightWei = 0;
         p.exitProceedsReceived = true;
         emit ExitProceedsReceived(positionId, p.exitProceeds);
     }
@@ -791,8 +890,12 @@ contract SsvStakingManager is Ownable, IStakingManager {
         }
         (bool feeOk, uint256 fee) = _tryWithdrawalFee();
         if (!feeOk) return;
-        // The fee must be covered without touching the arrival being credited.
-        if (rewardsPool < justCredited + fee) return;
+        // The fee must be covered without touching the arrival being
+        // credited — nor ANY credited harvest: only the unreserved
+        // surplus may pay it (Wonder Full H-9 fix). The just-credited
+        // arrival is inside `reservedRewards` by the time this runs, so
+        // the free-balance check subsumes the old pool-minus-arrival rule.
+        if (_freeRewards() < fee) return;
         rewardsPool -= fee;
         (bool ok,) = withdrawalPrecompile.call{value: fee}(abi.encodePacked(p.pubkey, abi.encodePacked(uint64(amountGwei))));
         if (!ok) {
@@ -875,7 +978,15 @@ contract SsvStakingManager is Ownable, IStakingManager {
     function unattributedBalance() public view returns (uint256) {
         uint256 accounted = rewardsPool;
         for (uint256 i = 0; i < positions.length; i++) {
-            if (positions[i].exitProceedsReceived && positions[i].state != IStakingManager.PositionState.Completed) {
+            // Wonder Full fix (Dec 28, 2026 — review C-2): deduct EVERY
+            // position's attributed exit proceeds, not only the ones whose
+            // `exitProceedsReceived` flag has flipped. A partial
+            // attribution is spoken for the moment it is credited; counting
+            // it as still-unattributed let the same wei be attributed
+            // again across positions and calls. (Completed positions carry
+            // `exitProceeds == 0` — completion zeroes the bucket — so the
+            // state check is belt-and-braces.)
+            if (positions[i].state != IStakingManager.PositionState.Completed) {
                 accounted += positions[i].exitProceeds;
             }
         }
@@ -931,7 +1042,9 @@ contract SsvStakingManager is Ownable, IStakingManager {
     function _tryTriggerFullExit(uint256 positionId) internal returns (bool) {
         Position storage p = positions[positionId];
         (bool feeOk, uint256 fee) = _tryWithdrawalFee();
-        if (!feeOk || rewardsPool < fee) return false;
+        // Only the unreserved surplus may pay the fee (Wonder Full H-9
+        // fix): credited position harvests are claims, not fee funds.
+        if (!feeOk || _freeRewards() < fee) return false;
         rewardsPool -= fee;
         (bool ok,) = withdrawalPrecompile.call{value: fee}(abi.encodePacked(p.pubkey, abi.encodePacked(uint64(0))));
         if (!ok) {
@@ -981,15 +1094,26 @@ contract SsvStakingManager is Ownable, IStakingManager {
         // this completion — SSV running costs are senior to undistributed
         // yield, the yield pays the bill that earns it — and a starved
         // cluster is refilled by the very flow that is closing out a
-        // position against it. It never reverts this completion.
-        _topUpRunwayFromPool();
+        // position against it. It never reverts this completion: the call
+        // goes through the failure-swallowing wrapper (Wonder Full H-10
+        // fix — the top-up's SSV views reads sit outside its own
+        // try/catch) and it may spend only the UNRESERVED surplus
+        // (Wonder Full H-9 fix, below).
+        _safeTopUpRunwayFromPool();
 
         uint256 proceeds = p.exitProceeds;
         principalPaid = proceeds < p.principal ? proceeds : p.principal;
         uint256 exitRewards = proceeds - principalPaid;
-        uint256 fromPool = p.harvestedRewards < rewardsPool ? p.harvestedRewards : rewardsPool;
+        // Wonder Full fix (Dec 28, 2026 — review H-9): the position's
+        // credited harvests pay IN FULL. They were reserved against the
+        // pool from the moment they were credited, so the pool always
+        // covers them — the old `min(harvestedRewards, rewardsPool)`
+        // silently shorted a position whose credits maintenance had
+        // already spent, and the difference vanished with no ledger entry.
+        uint256 fromPool = p.harvestedRewards;
         rewardsPaid = exitRewards + fromPool;
         rewardsPool -= fromPool;
+        reservedRewards -= fromPool;
 
         bytes memory pubkey = p.pubkey;
         p.principal = 0;

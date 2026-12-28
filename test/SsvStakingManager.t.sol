@@ -114,6 +114,14 @@ contract SsvStakingManagerTest is Test {
         require(ok, "deliver failed");
     }
 
+    /// @dev Reconciliation is vault/owner-only since the Wonder Full C-2
+    ///      fix (Dec 28, 2026); this suite's manager serves `vaultEoa`, so
+    ///      attributions are driven as the vault.
+    function _reconcile(uint256 positionId, uint256 amount) internal {
+        vm.prank(vaultEoa);
+        manager.reconcileArrival(positionId, amount);
+    }
+
     // ---------------------------------------------------------------- tests
 
     function testRegistrationAccounting() public {
@@ -215,7 +223,7 @@ contract SsvStakingManagerTest is Test {
 
         // The sweep arrives as plain ETH and is reconciled to the position.
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(manager.pendingRewards(0), 1 ether);
         assertEq(manager.rewardsPool(), 1 ether);
         assertEq(manager.unattributedBalance(), 0);
@@ -230,16 +238,25 @@ contract SsvStakingManagerTest is Test {
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
     }
 
-    function testRunwayBurnDownAndKeeperTopUpFromRewardsOnly() public {
+    /// @notice REWRITTEN by the Wonder Full H-9 fix (Dec 28, 2026). The
+    ///         old version of this test asserted the flaw: a permissionless
+    ///         runway top-up paid itself out of a position's credited
+    ///         harvests, and the position's later claim was silently
+    ///         shorted by exactly that spend. Now credited harvests are
+    ///         RESERVED: top-ups may spend only unreserved surplus, and
+    ///         the claim pays in full at completion.
+    function testRunwayTopUpCannotSpendCreditedRewards() public {
         _provision(0x15, 64 ether);
         _seed();
         _stakeFromVault(manager, vaultEoa, 64 ether);
 
-        // Earn 1 ETH of harvest first (the only post-seed runway source).
+        // Earn 1 ETH of harvest: credited to the position and reserved.
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(manager.rewardsPool(), 1 ether);
+        assertEq(manager.reservedRewards(), 1 ether);
+        assertEq(manager.pendingRewards(0), 1 ether);
 
         // Burn for 5,000,000 blocks: 10.61e9 * 5e6 = 0.05305 ETH > seed 0.05.
         vm.roll(block.number + 5_000_000);
@@ -247,27 +264,43 @@ contract SsvStakingManagerTest is Test {
         uint256 target = manager.runwayTarget();
         assertEq(target, BURN_PER_VALIDATOR * RUNWAY_BLOCKS);
 
-        uint256 principalBefore = manager.totalLockedPrincipal();
+        // The permissionless top-up now moves NOTHING: the pool holds only
+        // the position's reserved claim. Cluster, pool and claim all
+        // untouched; collateral principal was never reachable either.
         uint256 topped = manager.topUpRunway();
-        assertEq(topped, target); // paid entirely from harvested rewards
-        assertEq(manager.rewardsPool(), 1 ether - target);
-        assertEq(manager.clusterBalance(), target);
-        // Collateral principal was never touched: position accounting intact,
-        // and no exit-proceeds bucket was raided (none exists).
-        assertEq(manager.totalLockedPrincipal(), principalBefore);
-        (uint256 principal,,,) = manager.getPosition(0);
-        assertEq(principal, 64 ether);
+        assertEq(topped, 0);
+        assertEq(manager.clusterBalance(), 0);
+        assertEq(manager.rewardsPool(), 1 ether);
+        assertEq(manager.pendingRewards(0), 1 ether);
+        assertEq(manager.totalLockedPrincipal(), 64 ether);
         assertEq(manager.unattributedBalance(), 0);
 
-        // With an empty pool a top-up moves only what the pool holds — here
-        // the pool still has ~0.99 ETH, so it pays the full target again;
-        // the point is it can never reach past the pool for outside money.
-        vm.roll(block.number + 5_000_000);
-        _syncSnapshot(manager);
-        uint256 poolBefore = manager.rewardsPool();
-        uint256 toppedAgain = manager.topUpRunway();
-        assertEq(toppedAgain, target);
-        assertEq(manager.rewardsPool(), poolBefore - target);
+        // Unreserved surplus IS spendable: a harvest request carrying
+        // excess value joins the excess to the pool unreserved, and the
+        // top-up spends exactly that (up to the target). (The second
+        // harvest is kept below the opportunistic-chain threshold.)
+        manager.requestHarvest{value: 1 ether}(0, 50_000_000); // 0.05 ETH harvest
+        assertEq(manager.reservedRewards(), 1 ether); // unchanged by the excess
+        uint256 topped2 = manager.topUpRunway();
+        assertEq(topped2, target);
+        assertEq(manager.clusterBalance(), target);
+        assertEq(manager.pendingRewards(0), 1 ether); // claim still whole
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether); // second harvest credited + reserved
+        assertEq(manager.pendingRewards(0), 1.05 ether);
+
+        // And at completion BOTH credited harvests pay IN FULL — the
+        // whole point of the fix — even though maintenance ran throughout.
+        vm.prank(vaultEoa);
+        manager.requestExit(0); // expectation: 64 − 1.05 harvested = 62.95
+        _deliverEth(address(manager), 62.95 ether);
+        _reconcile(0, 62.95 ether);
+        vm.prank(vaultEoa);
+        (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
+        assertEq(principalPaid, 62.95 ether);
+        assertEq(rewardsPaid, 1.05 ether); // both harvests, in full
+        assertEq(manager.rewardsPool(), 1 ether - 2 - target); // surplus remainder only
+        assertEq(manager.reservedRewards(), 0);
     }
 
     function testTopUpRunwayNoopWithoutRewards() public {
@@ -304,7 +337,7 @@ contract SsvStakingManagerTest is Test {
 
         // The sweep lands: now it is ready, and reads as matured-uncompleted.
         _deliverEth(address(manager), 32 ether);
-        manager.reconcileArrival(0, 32 ether);
+        _reconcile(0, 32 ether);
         assertTrue(manager.exitReady(0));
         assertTrue(manager.hasMaturedUncompletedExits());
     }
@@ -313,10 +346,16 @@ contract SsvStakingManagerTest is Test {
         _provision(0x18, 64 ether);
         _seed();
         _stakeFromVault(manager, vaultEoa, 64 ether);
-        // Fund the pool with a harvest so the 7002 fee is payable.
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
-        _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        // Fund the pool's UNRESERVED surplus so the 7002 fee is payable:
+        // the harvest request carries excess value (the excess joins the
+        // pool unreserved), and the small harvest credit itself is
+        // reserved for the position under the Wonder Full H-9 fix — the
+        // fee can no longer be paid out of credited harvests. The harvest
+        // is kept below the opportunistic-chain threshold so its landing
+        // fires no follow-up request.
+        manager.requestHarvest{value: 0.5 ether}(0, 50_000_000); // 0.05 ETH harvest
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether);
 
         vm.prank(vaultEoa);
         manager.requestExit(0);
@@ -334,25 +373,29 @@ contract SsvStakingManagerTest is Test {
         _stakeFromVault(manager, vaultEoa, 64 ether);
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
 
         vm.prank(vaultEoa);
         manager.requestExit(0);
         // Full-exit sweep: 64 principal + 2 fresh rewards (the earlier
         // harvest of 1 ETH is separate, still credited to the position).
         _deliverEth(address(manager), 66 ether);
-        manager.reconcileArrival(0, 66 ether);
+        _reconcile(0, 66 ether);
         assertEq(manager.pendingRewards(0), 3 ether); // 1 harvested + 2 sweep excess
 
         uint256 vaultBefore = vaultEoa.balance;
         vm.prank(vaultEoa);
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
         assertEq(principalPaid, 64 ether);
-        // 3 ETH of rewards less the 1-wei EIP-7002 fee the exit trigger paid
-        // out of the pool at request time.
-        assertEq(rewardsPaid, 3 ether - 1);
-        assertEq(vaultEoa.balance - vaultBefore, 67 ether - 1);
+        // All 3 ETH of rewards pay out — and the credited harvest among
+        // them pays IN FULL (Wonder Full H-9 fix): no maintenance could
+        // spend it, and no exit fee was taken from it (the 7002 trigger
+        // skipped at request time — the pool held no unreserved surplus
+        // to pay its fee; the old flow took the 1-wei fee from the pool).
+        assertEq(rewardsPaid, 3 ether);
+        assertEq(vaultEoa.balance - vaultBefore, 67 ether);
         assertEq(manager.rewardsPool(), 0);
+        assertEq(manager.reservedRewards(), 0);
 
         // Removal sequenced after completion: validator gone from SSV, fees stop.
         assertFalse(ssv.getValidator(address(manager), _pubkey(0x19)));
@@ -371,7 +414,7 @@ contract SsvStakingManagerTest is Test {
         manager.requestExit(0);
         // Slashed sweep: only 30 of 32 ETH comes back.
         _deliverEth(address(manager), 30 ether);
-        manager.reconcileArrival(0, 30 ether);
+        _reconcile(0, 30 ether);
         vm.prank(vaultEoa);
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
         assertEq(principalPaid, 30 ether); // the arrival, never a promise
@@ -385,7 +428,7 @@ contract SsvStakingManagerTest is Test {
         vm.prank(vaultEoa);
         manager.requestExit(0);
         _deliverEth(address(manager), 32 ether);
-        manager.reconcileArrival(0, 32 ether);
+        _reconcile(0, 32 ether);
         vm.prank(vaultEoa);
         manager.completeExit(0);
 
@@ -451,8 +494,11 @@ contract SsvStakingManagerTest is Test {
         assertTrue(ssv.exitSignalled(keccak256(_pubkey(0x21))));
         assertFalse(m.exitReady(0));
 
-        // The exit sweep lands: 96 principal + 2 rewards.
+        // The exit sweep lands: 96 principal + 2 rewards. Since the
+        // Wonder Full C-2 fix (Dec 28, 2026), reconciliation is driven by
+        // the vault (or the manager's owner) — never permissionless.
         _deliverEth(address(m), 98 ether);
+        vm.prank(address(vault));
         m.reconcileArrival(0, 98 ether);
         assertTrue(m.exitReady(0));
 
@@ -480,12 +526,17 @@ contract SsvStakingManagerTest is Test {
         _seed();
         _stakeFromVault(manager, vaultEoa, 64 ether);
 
-        // Fund the rewards pool with a harvest (the accelerator entry starts
-        // the first harvest; everything after this is in-flow).
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
-        _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
-        assertEq(manager.rewardsPool(), 1 ether);
+        // Fund the rewards pool (the accelerator entry starts the first
+        // harvest; everything after this is in-flow). Post-H-9-fix the
+        // refill source is the pool's UNRESERVED surplus: the harvest
+        // request carries 1 ETH of excess value (joins the pool
+        // unreserved), while the 0.05 ETH harvest credit itself is
+        // reserved for the position (and kept below the chain threshold).
+        manager.requestHarvest{value: 1 ether}(0, 50_000_000);
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether);
+        assertEq(manager.rewardsPool(), 1.05 ether - 1);
+        assertEq(manager.reservedRewards(), 0.05 ether);
         assertEq(manager.clusterBalance(), SEED); // runway still just the seed
 
         // The runway burns to zero over a long gap.
@@ -494,39 +545,45 @@ contract SsvStakingManagerTest is Test {
 
         // The position exits (the vault's flow) and the exit sweep is
         // reconciled — and THAT ordinary touch, with no topUpRunway call
-        // anywhere, refills the runway from harvested rewards.
+        // anywhere, refills the runway from the unreserved surplus.
         vm.prank(vaultEoa);
-        manager.requestExit(0); // the 7002 trigger pays its 1-wei fee from the pool
+        manager.requestExit(0); // the 7002 trigger pays its 1-wei fee from the surplus
         _deliverEth(address(manager), 66 ether);
-        manager.reconcileArrival(0, 66 ether);
+        _reconcile(0, 66 ether);
         uint256 target = BURN_PER_VALIDATOR * RUNWAY_BLOCKS;
         assertEq(manager.clusterBalance(), target);
-        assertEq(manager.rewardsPool(), 1 ether - 1 - target); // harvest − exit fee − refill
+        assertEq(manager.rewardsPool(), 1.05 ether - 2 - target); // pool − exit fee − refill
         (uint256 principal,,,) = manager.getPosition(0);
         assertEq(principal, 64 ether); // collateral accounting untouched by maintenance
 
         // The in-flow snapshot refresh kept the stored snapshot valid:
-        // completing the exit (which calls removeValidator with it) works.
+        // completing the exit (which calls removeValidator with it) works,
+        // and the position's reserved harvest claim pays in full, inside
+        // the rewards (2 ETH of sweep excess + the 0.05 ETH harvest).
         vm.prank(vaultEoa);
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
         assertEq(principalPaid, 64 ether);
-        assertEq(rewardsPaid, 3 ether - 1 - target); // 2 sweep excess + pool remainder
-        assertEq(manager.rewardsPool(), 0);
+        assertEq(rewardsPaid, 2.05 ether);
+        assertEq(manager.rewardsPool(), 1 ether - 2 - target); // surplus remainder
+        assertEq(manager.reservedRewards(), 0);
     }
 
     function testCompleteExitLeavesRunwayAtTarget() public {
         _provision(0x32, 64 ether);
         _seed();
         _stakeFromVault(manager, vaultEoa, 64 ether);
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
-        _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
-        assertEq(manager.rewardsPool(), 1 ether);
+        // Pool funded as in the reconcile test above: 0.05 ETH harvest
+        // credit (reserved) + ~1 ETH of unreserved surplus from the
+        // request's excess value.
+        manager.requestHarvest{value: 1 ether}(0, 50_000_000);
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether);
+        assertEq(manager.rewardsPool(), 1.05 ether - 1);
 
         vm.prank(vaultEoa);
         manager.requestExit(0);
         _deliverEth(address(manager), 66 ether);
-        manager.reconcileArrival(0, 66 ether);
+        _reconcile(0, 66 ether);
         // No blocks passed: the reconcile's maintenance had nothing to do —
         // the seed still covers the target.
         uint256 target = BURN_PER_VALIDATOR * RUNWAY_BLOCKS;
@@ -534,7 +591,8 @@ contract SsvStakingManagerTest is Test {
 
         // NOW the gap: the runway burns away while the exit sweep sits
         // uncompleted. Completing the exit — an ordinary vault flow —
-        // refills the runway FIRST, before paying out.
+        // refills the runway FIRST, before paying out, spending only the
+        // unreserved surplus (Wonder Full H-9 fix).
         vm.roll(block.number + 5_000_000);
         assertEq(manager.clusterBalance(), 0);
         uint256 vaultBefore = vaultEoa.balance;
@@ -542,12 +600,13 @@ contract SsvStakingManagerTest is Test {
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
         assertEq(manager.clusterBalance(), target);
         assertEq(principalPaid, 64 ether);
-        // Rewards: 2 ETH sweep excess + the position's 1 ETH of credited
-        // harvests, less the 1-wei exit fee and the runway refill — SSV
-        // running costs are senior to undistributed yield.
-        assertEq(rewardsPaid, 3 ether - 1 - target);
-        assertEq(vaultEoa.balance - vaultBefore, 64 ether + 3 ether - 1 - target);
-        assertEq(manager.rewardsPool(), 0);
+        // Rewards: 2 ETH sweep excess + the position's 0.05 ETH credited
+        // harvest, paid IN FULL — the refill came out of the surplus,
+        // never out of the claim.
+        assertEq(rewardsPaid, 2.05 ether);
+        assertEq(vaultEoa.balance - vaultBefore, 66.05 ether);
+        assertEq(manager.rewardsPool(), 1 ether - 2 - target);
+        assertEq(manager.reservedRewards(), 0);
     }
 
     function testLongGapSingleTouchRestoresRunway() public {
@@ -555,10 +614,13 @@ contract SsvStakingManagerTest is Test {
         _provision(0x34, 32 ether); // staked after the gap, proving the snapshot stayed valid
         _seed();
         _stakeFromVault(manager, vaultEoa, 64 ether);
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
-        _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
-        assertEq(manager.rewardsPool(), 1 ether);
+        // Harvest requests carry 1 ETH of excess value each: the excess is
+        // the pool's unreserved surplus (the post-H-9 refill source); the
+        // 0.05 ETH harvest credits themselves are reserved claims.
+        manager.requestHarvest{value: 1 ether}(0, 50_000_000);
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether);
+        assertEq(manager.rewardsPool(), 1.05 ether - 1);
 
         // A long silence: ~20M blocks of burn. The cluster's effective
         // balance is zero — far below SSV's liquidation floor.
@@ -571,17 +633,16 @@ contract SsvStakingManagerTest is Test {
         // and its sweep is reconciled. No topUpRunway, no snapshot sync —
         // the reconciliation alone restores the runway to target, back
         // above the liquidation floor, in the same call.
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
-        _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        manager.requestHarvest{value: 1 ether}(0, 50_000_000);
+        _deliverEth(address(manager), 0.05 ether);
+        _reconcile(0, 0.05 ether);
         uint256 target = BURN_PER_VALIDATOR * RUNWAY_BLOCKS;
         assertEq(manager.clusterBalance(), target);
         assertTrue(manager.clusterBalance() >= liqFloor);
-        // Pool: 2 ETH of credited harvests − the refill − 1 wei (the
-        // in-flow harvest this reconciliation fired paid its fee from
-        // earlier rewards — see testInFlowHarvestChainsFromReconcile).
-        assertEq(manager.rewardsPool(), 2 ether - target - 1);
-        assertEq(precompile.requestCount(), 3); // two manual + one in-flow
+        // Pool: ~2 ETH of surplus + 0.1 ETH of reserved credits − the refill.
+        assertEq(manager.rewardsPool(), 2.1 ether - 2 - target);
+        assertEq(manager.reservedRewards(), 0.1 ether); // both claims intact
+        assertEq(precompile.requestCount(), 2); // no chain: credits are below the chain threshold
 
         // And the snapshot the manager maintained in-flow is valid for the
         // next SSV mutation: staking the second validator just works.
@@ -603,7 +664,7 @@ contract SsvStakingManagerTest is Test {
         vm.prank(vaultEoa);
         manager.requestExit(0); // the 7002 trigger also skips: fee uncoverable
         _deliverEth(address(manager), 32 ether);
-        manager.reconcileArrival(0, 32 ether); // maintenance runs, moves 0, no revert
+        _reconcile(0, 32 ether); // maintenance runs, moves 0, no revert
         assertTrue(manager.exitReady(0));
         vm.prank(vaultEoa);
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
@@ -618,7 +679,7 @@ contract SsvStakingManagerTest is Test {
         _stakeFromVault(manager, vaultEoa, 64 ether);
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(manager.rewardsPool(), 1 ether);
 
         // An external event desyncs the stored snapshot (simulated by the
@@ -634,11 +695,11 @@ contract SsvStakingManagerTest is Test {
         // restored untouched, and the host flow completes regardless.
         vm.roll(block.number + 5_000_000);
         vm.prank(vaultEoa);
-        manager.requestExit(0);
+        manager.requestExit(0); // trigger skips: no unreserved surplus for its fee
         _deliverEth(address(manager), 66 ether);
-        manager.reconcileArrival(0, 66 ether); // must not revert
+        _reconcile(0, 66 ether); // must not revert
         assertTrue(manager.exitReady(0));
-        assertEq(manager.rewardsPool(), 1 ether - 1); // only the exit-trigger fee left the pool
+        assertEq(manager.rewardsPool(), 1 ether); // untouched: the claim is reserved
 
         // Exit completion also survives: the payout lands in full, and the
         // SSV removal fails against the stale snapshot and stays pending
@@ -647,8 +708,8 @@ contract SsvStakingManagerTest is Test {
         vm.prank(vaultEoa);
         (uint256 principalPaid, uint256 rewardsPaid) = manager.completeExit(0);
         assertEq(principalPaid, 64 ether);
-        assertEq(rewardsPaid, 3 ether - 1);
-        assertEq(vaultEoa.balance - vaultBefore, 67 ether - 1);
+        assertEq(rewardsPaid, 3 ether); // 2 sweep excess + the credited harvest, in full
+        assertEq(vaultEoa.balance - vaultBefore, 67 ether);
         assertTrue(ssv.getValidator(address(manager), _pubkey(0x36))); // removal still pending
     }
 
@@ -662,23 +723,26 @@ contract SsvStakingManagerTest is Test {
         // credited, and the pool held nothing before it.
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(precompile.requestCount(), 1);
         assertEq(manager.rewardsPool(), 1 ether);
 
-        // Second harvest (accelerator again). When it lands, the pool
-        // already holds earlier rewards, so the reconciliation ITSELF
-        // fires the third request — no keeper call in between.
-        manager.requestHarvest{value: 1}(0, 1_000_000_000);
+        // Second harvest (accelerator again — this time carrying 1 ETH of
+        // excess value, which joins the pool as UNRESERVED surplus: since
+        // the H-9 fix the chain's fee may only come from surplus, never
+        // from credited harvests). When the second sweep lands, the
+        // reconciliation ITSELF fires the third request — no keeper call
+        // in between.
+        manager.requestHarvest{value: 1 ether}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(precompile.requestCount(), 3);
         (address source, bytes memory pk, uint64 amountGwei, uint256 feePaid) = precompile.getRequest(2);
         assertEq(source, address(manager));
         assertEq(pk, _pubkey(0x37));
         assertEq(amountGwei, 1_000_000_000); // the size of the harvest that just landed
         assertEq(feePaid, 1);
-        assertEq(manager.rewardsPool(), 2 ether - 1); // only the in-flow fee left the pool
+        assertEq(manager.rewardsPool(), 3 ether - 2); // 2 credits + surplus − the in-flow fee
         (uint256 principal, uint256 rewards,,) = manager.getPosition(0);
         assertEq(principal, 64 ether);
         assertEq(rewards, 2 ether);
@@ -690,7 +754,7 @@ contract SsvStakingManagerTest is Test {
         _stakeFromVault(manager, vaultEoa, 64 ether);
         manager.requestHarvest{value: 1}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether);
+        _reconcile(0, 1 ether);
         assertEq(manager.rewardsPool(), 1 ether);
 
         // The 7002 fee spikes beyond what earlier rewards can cover: the
@@ -698,7 +762,7 @@ contract SsvStakingManagerTest is Test {
         precompile.setFee(3 ether);
         manager.requestHarvest{value: 3 ether}(0, 1_000_000_000);
         _deliverEth(address(manager), 1 ether);
-        manager.reconcileArrival(0, 1 ether); // must not revert
+        _reconcile(0, 1 ether); // must not revert
         assertEq(precompile.requestCount(), 2); // no chain fired
         assertEq(manager.rewardsPool(), 2 ether);
         assertEq(manager.pendingRewards(0), 2 ether);

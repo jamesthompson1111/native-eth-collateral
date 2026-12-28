@@ -50,6 +50,21 @@ contract VaultDeployer {
     address public immutable initCodeA;
     address public immutable initCodeB;
 
+    /// @notice The PristineFactory that deployed this deployer (its
+    ///         constructor caller). Vault creation is factory-only: a
+    ///         standalone deployer call could otherwise mint vaults whose
+    ///         `admin` is arbitrary — including a third party — outside
+    ///         the factory's borrower bookkeeping (Wonder Full review
+    ///         Cash 5 H1).
+    address public immutable factory;
+
+    error NotFactory(address caller);
+
+    modifier onlyFactory() {
+        if (msg.sender != factory) revert NotFactory(msg.sender);
+        _;
+    }
+
     // Protocol SSV wiring (see SsvManagerConfig). The scalar fields are
     // immutable; the operator set is written once by the constructor and
     // never mutated afterwards (Solidity immutables cannot hold arrays).
@@ -62,6 +77,7 @@ contract VaultDeployer {
 
     constructor(address managerImplementation_, SsvManagerConfig memory config) {
         require(managerImplementation_ != address(0), "deployer: zero implementation");
+        factory = msg.sender;
         managerImplementation = managerImplementation_;
         ssvNetwork = config.ssvNetwork;
         ssvViews = config.ssvViews;
@@ -93,7 +109,7 @@ contract VaultDeployer {
         address admin,
         ISwapAdapter swapAdapter,
         uint256 expectedExitDuration
-    ) external returns (address vaultAddr) {
+    ) external onlyFactory returns (address vaultAddr) {
         address payable managerAddr = payable(Clones.clone(managerImplementation));
         bytes memory initCode = abi.encodePacked(
             VaultInitCodeA(initCodeA).chunk(),
