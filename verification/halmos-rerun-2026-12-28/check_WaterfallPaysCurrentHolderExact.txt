@@ -1,0 +1,736 @@
+No files changed, compilation skipped
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/tokens/TestToken.sol:11:29
+   |
+11 |     uint8 private immutable _decimals;
+   |                             ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+  --> src/interfaces/IBeaconDeposit.sol:14:24
+   |
+14 |         bytes calldata withdrawal_credentials,
+   |                        ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-function]: function names should use mixedCase
+  --> src/adapters/UniswapV3SwapAdapter.sol:38:14
+   |
+38 |     function refundETH() external payable;
+   |              ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+  --> src/interfaces/IBeaconDeposit.sol:16:17
+   |
+16 |         bytes32 deposit_data_root
+   |                 ^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-function]: function names should use mixedCase
+  --> src/interfaces/IBeaconDeposit.sol:19:14
+   |
+19 |     function get_deposit_root() external view returns (bytes32);
+   |              ^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:143:36
+    |
+143 |     ISwapRouter02 public immutable router;
+    |                                    ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:144:32
+    |
+144 |     IQuoterV2 public immutable quoter;
+    |                                ^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:145:30
+    |
+145 |     address public immutable weth;
+    |                              ^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/adapters/UniswapV3SwapAdapter.sol:146:30
+    |
+146 |     address public immutable uniswapFactory;
+    |                              ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:41:20
+   |
+41 |             return (MAX_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+  --> src/adapters/vendor/TickMath.sol:48:20
+   |
+48 |             return (MIN_TICK / tickSpacing) * tickSpacing;
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:139:20
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                    ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+   --> src/adapters/vendor/TickMath.sol:225:20
+    |
+225 |             int256 log_sqrt10001 = log_2 * 255738958999603826347141; // Q22.128 number
+    |                    ^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/UniswapV3SwapAdapter.sol:247:44
+    |
+247 |         return TickMath.getSqrtPriceAtTick(int24(twapTick));
+    |                                            ^^^^^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int24' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/StakingManager.sol:49:14
+   |
+49 |     modifier onlyVault() {
+   |              ^^^^^^^^^
+   |
+   = note: wrap modifier logic to reduce code size
+           
+           - modifier onlyVault() {
+           -     require(msg.sender == vault, "staking: only vault");
+           -     _;
+           - }
+           + modifier onlyVault() {
+           +     _onlyVault();
+           +     _;
+           + }
+           + 
+           + function _onlyVault() internal {
+           +     require(msg.sender == vault, "staking: only vault");
+           + }
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:21:30
+   |
+21 |     address public immutable feeRecipient;
+   |                              ^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:22:35
+   |
+22 |     ISwapAdapter public immutable swapAdapter;
+   |                                   ^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/PristineFactory.sol:23:36
+   |
+23 |     VaultDeployer public immutable deployer;
+   |                                    ^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:127:30
+    |
+127 |     address public immutable borrower;
+    |                              ^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:49:30
+   |
+49 |     address public immutable managerImplementation;
+   |                              ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:101:14
+    |
+101 |     function check_NoWithdrawWithDebt(uint256 principal, uint256 amount) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:127:14
+    |
+127 |     function check_SurrenderRevertsBeforeLockout(uint256 principal, uint256 req, uint256 elapsed) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:133:30
+    |
+133 |     address public immutable admin;
+    |                              ^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:134:35
+    |
+134 |     ISwapAdapter public immutable swapAdapter;
+    |                                   ^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> src/PristineVault.sol:135:38
+    |
+135 |     IStakingManager public immutable stakingManager;
+    |                                      ^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+  --> src/adapters/vendor/TickMath.sol:70:27
+   |
+70 |             if (absTick > uint256(int256(MAX_TICK))) InvalidTick.selector.revertWith(tick);
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: Consider disabling this lint if you're certain the cast is safe:
+           
+           // casting to 'uint256' is safe because [explain why]
+           // forge-lint: disable-next-line(unsafe-typecast)
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:157:14
+    |
+157 |     function check_SurrenderCreatesNothing(uint256 principal, uint256 part) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/adapters/vendor/TickMath.sol:139:29
+    |
+139 |             int256 log_2 = (int256(msb) - 128) << 64;
+    |                             ^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'int256' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[divide-before-multiply]: multiplication should occur before division to avoid loss of precision
+   --> src/PristineVault.sol:452:30
+    |
+452 |             uint256 amount = (liquid / unit) * unit;
+    |                              ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#divide-before-multiply
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:50:30
+   |
+50 |     address public immutable initCodeA;
+   |                              ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:51:30
+   |
+51 |     address public immutable initCodeB;
+   |                              ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:59:30
+   |
+59 |     address public immutable factory;
+   |                              ^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:71:30
+   |
+71 |     address public immutable ssvNetwork;
+   |                              ^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:72:30
+   |
+72 |     address public immutable ssvViews;
+   |                              ^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:73:30
+   |
+73 |     address public immutable depositContract;
+   |                              ^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:74:30
+   |
+74 |     address public immutable withdrawalPrecompile;
+   |                              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> src/VaultDeployer.sol:75:30
+   |
+75 |     uint256 public immutable runwayBlocks;
+   |                              ^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+  --> src/VaultDeployer.sol:63:14
+   |
+63 |     modifier onlyFactory() {
+   |              ^^^^^^^^^^^
+   |
+   = note: wrap modifier logic to reduce code size
+           
+           - modifier onlyFactory() {
+           -     if (msg.sender != factory) revert NotFactory(msg.sender);
+           -     _;
+           - }
+           + modifier onlyFactory() {
+           +     _onlyFactory();
+           +     _;
+           + }
+           + 
+           + function _onlyFactory() internal {
+           +     if (msg.sender != factory) revert NotFactory(msg.sender);
+           + }
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+  --> src/mocks/MockBeaconDeposit.sol:29:24
+   |
+29 |         bytes calldata withdrawal_credentials,
+   |                        ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:320:14
+    |
+320 |     modifier onlyBorrower() {
+    |              ^^^^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyBorrower() {
+            -     require(msg.sender == borrower, OnlyBorrower());
+            -     _;
+            - }
+            + modifier onlyBorrower() {
+            +     _onlyBorrower();
+            +     _;
+            + }
+            + 
+            + function _onlyBorrower() internal {
+            +     require(msg.sender == borrower, OnlyBorrower());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/PristineVault.sol:325:14
+    |
+325 |     modifier onlyAdmin() {
+    |              ^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyAdmin() {
+            -     require(msg.sender == admin, OnlyAdmin());
+            -     _;
+            - }
+            + modifier onlyAdmin() {
+            +     _onlyAdmin();
+            +     _;
+            + }
+            + 
+            + function _onlyAdmin() internal {
+            +     require(msg.sender == admin, OnlyAdmin());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[unused-import]: unused imports should be removed
+ --> test/SsvStakingManager.t.sol:8:9
+  |
+8 | import {ISSVNetwork, ISSVNetworkCore} from "../src/interfaces/ISSVNetwork.sol";
+  |         ^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/PristineVault.sol:464:40
+    |
+464 |                 if (err.length >= 4 && bytes4(err) == bytes4(keccak256("NoValidatorProvisioned()"))) {
+    |                                        ^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'bytes4' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[mixed-case-variable]: mutable variables should use mixedCase
+  --> src/mocks/MockBeaconDeposit.sol:31:17
+   |
+31 |         bytes32 deposit_data_root
+   |                 ^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-variable
+
+note[mixed-case-function]: function names should use mixedCase
+  --> src/mocks/MockBeaconDeposit.sol:50:14
+   |
+50 |     function get_deposit_root() external pure override returns (bytes32) {
+   |              ^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:190:14
+    |
+190 |     function check_WaterfallPaysCurrentHolderExact(uint256 seniorAmt, uint256 callerAmt) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:242:14
+    |
+242 |     function check_JuniorCallRefusedWhenCollateralZero(uint256 seniorAmt, uint256 callerAmt) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:275:14
+    |
+275 |     function check_AccrualFormulaExact(uint256 principal, uint256 seed) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+  --> test/WonderFullFixes.t.sol:47:14
+   |
+47 |     function DOMAIN_SEPARATOR() external pure returns (bytes32) {
+   |              ^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:299:14
+    |
+299 |     function check_OriginationConservation(uint256 principal) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> test/WonderFullFixes.t.sol:74:37
+   |
+74 |     MockSSVNetwork public immutable realViews;
+   |                                     ^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:318:14
+    |
+318 |     function check_TransferConservesAndKeepsRank(uint256 p1, uint256 p2) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> test/WonderFullFixes.t.sol:116:30
+    |
+116 |     uint256 public immutable rateBefore;
+    |                              ^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[mixed-case-function]: function names should use mixedCase
+   --> test/PristineSymbolic.t.sol:362:14
+    |
+362 |     function check_CollateralOutflowsBounded(uint256 principal, uint256 pay) public {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#mixed-case-function
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+  --> src/mocks/MockBeaconDeposit.sol:75:49
+   |
+75 |         bytes memory amount = _toLittleEndian64(uint64(amountWei / 1 gwei));
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: Consider disabling this lint if you're certain the cast is safe:
+           
+           // casting to 'uint64' is safe because [explain why]
+           // forge-lint: disable-next-line(unsafe-typecast)
+           
+           
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+   --> test/WonderFullFixes.t.sol:117:30
+    |
+117 |     uint256 public immutable rateAfter;
+    |                              ^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unused-import]: unused imports should be removed
+ --> test/WonderFullFixes.t.sol:4:9
+  |
+4 | import {Test} from "forge-std/Test.sol";
+  |         ^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+note[unused-import]: unused imports should be removed
+ --> script/Deploy.s.sol:5:9
+  |
+5 | import {PristineVault} from "../src/PristineVault.sol";
+  |         ^^^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+warning[erc20-unchecked-transfer]: ERC20 'transfer' and 'transferFrom' calls should check the return value
+  --> test/verify/VerifyVault.t.sol:37:22
+   |
+37 |         if (bal > 0) IERC20(t).transfer(msg.sender, bal);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 'transfer' and 'transferFrom' calls should check the return value
+  --> test/verify/VerifyVault.t.sol:44:22
+   |
+44 |         if (out > 0) IERC20(t).transfer(msg.sender, out);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 'transfer' and 'transferFrom' calls should check the return value
+  --> test/verify/VerifyVault.t.sol:61:22
+   |
+61 |         if (bal > 0) IERC20(t).transfer(msg.sender, bal);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#erc20-unchecked-transfer
+
+warning[erc20-unchecked-transfer]: ERC20 'transfer' and 'transferFrom' calls should check the return value
+  --> test/verify/VerifyVault.t.sol:67:22
+   |
+67 |         if (out > 0) IERC20(t).transfer(msg.sender, out);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#erc20-unchecked-transfer
+
+note[unused-import]: unused imports should be removed
+ --> test/verify/VerifySsv.t.sol:8:9
+  |
+8 | import {StakingManager} from "../../src/StakingManager.sol";
+  |         ^^^^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+  --> test/PristineAgents.t.sol:49:29
+   |
+49 |     uint8 private immutable _dec;
+   |                             ^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/SsvStakingManager.sol:234:14
+    |
+234 |     modifier onlyVault() {
+    |              ^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyVault() {
+            -     require(msg.sender == vault, OnlyVault());
+            -     _;
+            - }
+            + modifier onlyVault() {
+            +     _onlyVault();
+            +     _;
+            + }
+            + 
+            + function _onlyVault() internal {
+            +     require(msg.sender == vault, OnlyVault());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+note[unwrapped-modifier-logic]: wrap modifier logic to reduce code size
+   --> src/SsvStakingManager.sol:239:14
+    |
+239 |     modifier onlyVaultOrOwner() {
+    |              ^^^^^^^^^^^^^^^^
+    |
+    = note: wrap modifier logic to reduce code size
+            
+            - modifier onlyVaultOrOwner() {
+            -     require(msg.sender == vault || msg.sender == owner(), OnlyVaultOrOwner());
+            -     _;
+            - }
+            + modifier onlyVaultOrOwner() {
+            +     _onlyVaultOrOwner();
+            +     _;
+            + }
+            + 
+            + function _onlyVaultOrOwner() internal {
+            +     require(msg.sender == vault || msg.sender == owner(), OnlyVaultOrOwner());
+            + }
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unwrapped-modifier-logic
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/SsvStakingManager.sol:575:67
+    |
+575 |         bytes32 root = _depositDataRoot(slot.pubkey, credentials, uint64(amount / 1 gwei), slot.signature);
+    |                                                                   ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'uint64' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+warning[unsafe-typecast]: typecasts that can truncate values should be checked
+   --> src/SsvStakingManager.sol:900:104
+    |
+900 |         (bool ok,) = withdrawalPrecompile.call{value: fee}(abi.encodePacked(p.pubkey, abi.encodePacked(uint64(amountGwei))));
+    |                                                                                                        ^^^^^^^^^^^^^^^^^^
+    |
+    = note: Consider disabling this lint if you're certain the cast is safe:
+            
+            // casting to 'uint64' is safe because [explain why]
+            // forge-lint: disable-next-line(unsafe-typecast)
+            
+            
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#unsafe-typecast
+
+note[asm-keccak256]: use of inefficient hashing mechanism; consider using inline assembly
+  --> src/mocks/MockSSVNetwork.sol:86:22
+   |
+86 |         bytes32 pk = keccak256(publicKey);
+   |                      ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#asm-keccak256
+
+note[asm-keccak256]: use of inefficient hashing mechanism; consider using inline assembly
+  --> src/mocks/MockSSVNetwork.sol:97:22
+   |
+97 |         bytes32 pk = keccak256(publicKey);
+   |                      ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://book.getfoundry.sh/reference/forge/forge-lint#asm-keccak256
+
+note[asm-keccak256]: use of inefficient hashing mechanism; consider using inline assembly
+   --> src/mocks/MockSSVNetwork.sol:104:22
+    |
+104 |         bytes32 pk = keccak256(publicKey);
+    |                      ^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#asm-keccak256
+
+note[asm-keccak256]: use of inefficient hashing mechanism; consider using inline assembly
+   --> src/mocks/MockSSVNetwork.sol:175:16
+    |
+175 |         return keccak256(abi.encode(owner, operatorIds));
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: https://book.getfoundry.sh/reference/forge/forge-lint#asm-keccak256
+
+note[screaming-snake-case-immutable]: immutables should use SCREAMING_SNAKE_CASE
+    --> test/Pristine.t.sol:1305:30
+     |
+1305 |     uint256 public immutable driftFactor; // rate multiplier applied after each exact-output swap
+     |                              ^^^^^^^^^^^
+     |
+     = help: https://book.getfoundry.sh/reference/forge/forge-lint#screaming-snake-case-immutable
+
+note[unused-import]: unused imports should be removed
+ --> test/Pristine.t.sol:9:9
+  |
+9 | import {SsvStakingManager} from "../src/SsvStakingManager.sol";
+  |         ^^^^^^^^^^^^^^^^^
+  |
+  = help: https://book.getfoundry.sh/reference/forge/forge-lint#unused-import
+
+
+Running 1 tests for test/PristineSymbolic.t.sol:PristineSymbolicTest
+[33m[TIMEOUT][0m check_WaterfallPaysCurrentHolderExact(uint256,uint256) (paths: 114, time: 1595.95s, bounds: [])
+[36mTimeout queries saved in: /tmp/check_WaterfallPaysCurrentHolderExact-9kavg964-timeout[0m
+Symbolic test result: 0 passed; 1 failed; time: 1596.28s

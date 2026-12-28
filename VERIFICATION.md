@@ -176,33 +176,69 @@ cover different code:**
   4 checks ended in solver timeout. Those proofs were real — for that
   code. They do NOT carry over to the current contracts.
 - **Current code (clean stack + ETH servicing + auto-stake + per-loan
-  lockout + borrower-set terms, Dec 26, 2026): FV RE-RUN PENDING.** The
-  re-run was attempted twice on Dec 26–27: the full suite under a 1,500 s
-  harness budget and a single-check run of the restated P10 under 600 s.
-  Both hit their harness timeouts with **no check verdicts produced** (the
-  new code's symbolic surface — the auto-stake loop in `deposit`, the
-  servicing accrual's adapter quote, the funding flow — is substantially
-  heavier than the old code's). No counterexample was produced for any
-  property either; but a timeout is not a proof, and **no property below
-  is claimed as proven against the current code.** Every property is
-  covered in the meantime by the fuzz, invariant and exact-amount unit
-  layers, as noted per row. Closing the FV gap needs a larger budget, a
-  split of the heavy checks (isolating `deposit`'s auto-stake from the
-  properties that don't concern it), or Kontrol — none has been done yet.
+  lockout + borrower-set terms + Wonder Full fixes + burn-on-settlement +
+  netted origination): RE-RUN COMPLETED Dec 28, 2026** — each of the 9
+  checks run individually (Halmos 0.3.3, bitwuzla, per-assertion timeout
+  300 s, per-check wall cap 1,800 s). Raw output:
+  `verification/halmos-rerun-2026-12-28/`. **5 of 9 checks PROVEN**
+  (P1 `check_NoWithdrawWithDebt`, P2 `check_SurrenderRevertsBeforeLockout`,
+  P2b `check_SurrenderCreatesNothing`, P6+P8+P9
+  `check_TransferConservesAndKeepsRank`, P10
+  `check_CollateralOutflowsBounded`). **3 checks ended in solver timeout
+  with NO counterexample** (P3+P4+P7
+  `check_WaterfallPaysCurrentHolderExact`, P5a
+  `check_AccrualFormulaExact`, P5b `check_OriginationConservation`) — a
+  timeout is not a proof, and those properties are NOT claimed as proven;
+  they remain covered by the fuzz, invariant and exact-amount unit layers
+  as noted per row. **1 check could not be evaluated in its written form**
+  (P3 zero-collateral form, `check_JuniorCallRefusedWhenCollateralZero`):
+  Halmos 0.3.3 errors on its `vm.expectRevert(bytes4)` cheatcode
+  (unsupported), and an identically-stated re-expression using a low-level
+  call + explicit revert-selector assertion timed out in the solver —
+  again no counterexample. Its behavior is covered by the concrete
+  zero-recovery-gate tests in the unit layer. The earlier Dec 26–27
+  attempts (full suite under a 1,500 s harness budget, single-check P10
+  under 600 s) produced no verdicts; the per-check runs above supersede
+  them.
 
 | # | Property | Status |
 |---|----------|--------|
-| P1 | No ETH leaves a vault except via the waterfall or a debt-free withdrawal | Proven against the pre-Dec-26 code (`check_NoWithdrawWithDebt`); re-run pending. Covered by the ETH-conservation invariant over randomized sequences |
-| P2 | Enforcement exists only as surrender, and surrender is refused before the claim's own unlock time (per-loan lockout), in any state | Check updated to the per-loan form (5-year offer term); proven against the pre-Dec-26 code in its vault-lockout form; re-run pending. Covered by exact-amount unit tests incl. the two-clock scenario |
-| P2b | Surrender mints nothing and settles exactly the surrendered amount | Check restated Dec 27, 2026 for the transfer haircut's removal (`check_SurrenderCreatesNothing` — nothing minted, exact drop, instrument returned); proven against the pre-Dec-26 code in its earlier form (`check_SurrenderSkipsHaircut`); the check was re-scoped for the prover (sub-tranche 30 ETH liquid deposit; principal ≤ 50,000 USDC so the quote fits — the property is amount-independent); re-run pending |
-| P3 | A junior creditor is never paid while a senior claim is unsatisfied | **Check restated Dec 27, 2026** for the zero-recovery gate: the zero-collateral form (`check_JuniorCallRefusedWhenCollateralZero`) now asserts the surrender is REFUSED with `SurrenderRecoversNothing` and nothing is written down — the pre-gate form (both claims written down in full) described superseded behavior. Not yet re-proven; re-run pending with the rest of layer 2. Proven in the zero-collateral form against the pre-Dec-26 code. The fully funded form (`check_WaterfallPaysCurrentHolderExact`, now asserting the fee recipient's delta is ZERO — no enforcement fee and no transfer fee — and re-scoped to amounts ≤ 20,000 USDC against a 30 ETH liquid deposit) timed out in the earlier run and its re-run is pending — covered by `testFuzz_WaterfallSeniorFirst` (256 runs) and exact-amount unit tests; partial-collateral form by fuzz + invariant |
+| P1 | No ETH leaves a vault except via the waterfall or a debt-free withdrawal | **PROVEN against the current code** Dec 28, 2026 (`check_NoWithdrawWithDebt`). Also covered by the ETH-conservation invariant over randomized sequences |
+| P2 | Enforcement exists only as surrender, and surrender is refused before the claim's own unlock time (per-loan lockout), in any state | **PROVEN against the current code** Dec 28, 2026 (`check_SurrenderRevertsBeforeLockout`, per-loan form). Also covered by exact-amount unit tests incl. the two-clock scenario |
+| P2b | Surrender mints nothing and settles exactly the surrendered amount | Check restated Dec 27, 2026 for the transfer haircut's removal (`check_SurrenderCreatesNothing` — nothing minted, exact drop, instrument returned); proven against the pre-Dec-26 code in its earlier form (`check_SurrenderSkipsHaircut`); the check was re-scoped for the prover (sub-tranche 30 ETH liquid deposit; principal ≤ 50,000 USDC so the quote fits — the property is amount-independent); **PROVEN against the current code** Dec 28, 2026 |
+| P3 | A junior creditor is never paid while a senior claim is unsatisfied | **Check restated Dec 27, 2026** for the zero-recovery gate: the zero-collateral form (`check_JuniorCallRefusedWhenCollateralZero`) now asserts the surrender is REFUSED with `SurrenderRecoversNothing` and nothing is written down — the pre-gate form (both claims written down in full) described superseded behavior. Dec 28, 2026 re-run: the written check could not be evaluated by Halmos 0.3.3 (unsupported `expectRevert(bytes4)` cheatcode — harness error, not a counterexample); an identically-stated low-level-call re-expression timed out in the solver, again with no counterexample. NOT claimed as proven against the current code; covered by the concrete zero-recovery-gate unit tests. (It was proven in the zero-collateral form against the pre-Dec-26 code.) The fully funded form (`check_WaterfallPaysCurrentHolderExact`, now asserting the fee recipient's delta is ZERO — no enforcement fee and no transfer fee — and re-scoped to amounts ≤ 20,000 USDC against a 30 ETH liquid deposit) timed out again in the Dec 28, 2026 re-run (1,596 s, no counterexample) — covered by `testFuzz_WaterfallSeniorFirst` (256 runs) and exact-amount unit tests; partial-collateral form by fuzz + invariant |
 | P4 | The waterfall never sells more collateral than the payment requires | NOT PROVEN — its check is `check_WaterfallPaysCurrentHolderExact` (see P3). Covered by exact-amount unit tests (the waterfall tests assert the vault's ETH balance to the wei against independently computed quote sums) |
-| P5 | Interest + fee accounting conserves value (no creation/destruction beyond defined rounding-up) | NOT PROVEN — `check_AccrualFormulaExact` (its servicing expectation is now the ETH formula: 10 bps/yr on the funding-time adapter quote) and `check_OriginationConservation` timed out in the earlier run; re-run pending. Covered by fuzz (`testFuzz_AccrualMath`, `testFuzz_OriginationFee`, `testFuzz_DirectRepaySplit`, 256 runs each, against independently computed expectations) and exact-amount unit tests |
-| P6 | Priority order never changes once set | Covered by `invariant_PriorityMatchesRecord` (priority compared against a handler-recorded expectation after every action, including transfers); the dedicated check is the timed-out one in P8/P9 |
+| P5 | Interest + fee accounting conserves value (no creation/destruction beyond defined rounding-up) | NOT PROVEN — `check_AccrualFormulaExact` (its servicing expectation is now the ETH formula: 10 bps/yr on the funding-time adapter quote) and `check_OriginationConservation` timed out again in the Dec 28, 2026 re-run (979 s and 307 s, no counterexamples). Covered by fuzz (`testFuzz_AccrualMath`, `testFuzz_OriginationFee`, `testFuzz_DirectRepaySplit`, 256 runs each, against independently computed expectations) and exact-amount unit tests |
+| P6 | Priority order never changes once set | **PROVEN against the current code** Dec 28, 2026 via `check_TransferConservesAndKeepsRank` (see P9). Also covered by `invariant_PriorityMatchesRecord` (priority compared against a handler-recorded expectation after every action, including transfers) |
 | P7 | The waterfall pays only the current holder of the senior claim token | Covered by unit tests with exact amounts (senior claim transferred pre-surrender: current holder paid in full, original lender paid zero) and the fuzz waterfall property; the formal check is `check_WaterfallPaysCurrentHolderExact` (see P3) |
 | P8 | A transfer never changes a claim's priority rank | Covered by `invariant_PriorityMatchesRecord` and claims unit tests; formal check timed out (see P9) |
-| P9 | A transfer conserves total claims exactly and moves the claim whole — amount and rank unchanged, and no claim is minted by a transfer | Covered by the invariant suite's transfer-conservation counter (zero violations over all runs) and exact-amount claims unit tests; `check_TransferConservesAndKeepsRank` (restated Dec 27, 2026 for the haircut's removal; its predecessor `check_TransferHaircutConservesAndKeepsRank` hit the solver timeout) — NOT proven |
-| P10 | **RESTATED (Dec 26, 2026).** Old form — "protocol fees never decrease vault collateral" — was proven against the pre-servicing-draw code and **no longer describes the protocol; it is not claimed for the current code.** New form: collateral decreases ONLY via borrower deposits/withdrawals, waterfall payments, staking flows, and servicing draws, and a servicing draw never exceeds the accrued servicing ledger | Restated check `check_CollateralOutflowsBounded` (funding moves zero vault ETH; a collateral-funded repayment spends exactly the claim quote PLUS a servicing draw equal to the full accrued ledger — every wei of it to the fee recipient — after which the ledger is zero). Re-run attempted (600 s single-check budget) — solver timeout, NO verdict; re-run pending with a larger budget. Covered meanwhile by fuzz (`testFuzz_DirectRepaySplit`: recipient token delta zero, ETH delta exactly the accrued servicing, across randomized inputs), the invariant ETH-conservation boundary (the draw's endpoints are both inside it), and exact-amount unit tests (`testDirectRepayInterestFirstServicingDrawnFromCollateral`, `testServicingDrawAgainstStakedPosition`, `testAllFeesToOneRecipient`) |
+| P9 | A transfer conserves total claims exactly and moves the claim whole — amount and rank unchanged, and no claim is minted by a transfer | Covered by the invariant suite's transfer-conservation counter (zero violations over all runs) and exact-amount claims unit tests; `check_TransferConservesAndKeepsRank` (restated Dec 27, 2026 for the haircut's removal; its predecessor `check_TransferHaircutConservesAndKeepsRank` hit the solver timeout) — **PROVEN against the current code** Dec 28, 2026 (covers P6, P8 and P9 jointly) |
+| P10 | **RESTATED (Dec 26, 2026).** Old form — "protocol fees never decrease vault collateral" — was proven against the pre-servicing-draw code and **no longer describes the protocol; it is not claimed for the current code.** New form: collateral decreases ONLY via borrower deposits/withdrawals, waterfall payments, staking flows, and servicing draws, and a servicing draw never exceeds the accrued servicing ledger | Restated check `check_CollateralOutflowsBounded` (funding moves zero vault ETH; a collateral-funded repayment spends exactly the claim quote PLUS a servicing draw equal to the full accrued ledger — every wei of it to the fee recipient — after which the ledger is zero). **PROVEN against the current code** Dec 28, 2026 (808 s solver time). Also covered by fuzz (`testFuzz_DirectRepaySplit`: recipient token delta zero, ETH delta exactly the accrued servicing, across randomized inputs), the invariant ETH-conservation boundary (the draw's endpoints are both inside it), and exact-amount unit tests (`testDirectRepayInterestFirstServicingDrawnFromCollateral`, `testServicingDrawAgainstStakedPosition`, `testAllFeesToOneRecipient`) |
+
+### Fee monotonicity — PROVEN (added Dec 28, 2026)
+
+`test/PristineSymbolicFees.t.sol` — the formal proof behind the public
+claim that fees can only ever go down, with ownership retained (no
+renounce). The fees start at their hard maximums (origination 50 bps =
+0.5%, servicing 10 bps = 0.1%/yr, staking spread 1,000 bps = 10%) and the
+only setter is the factory owner's `setVaultFees`, which ratchets each fee
+independently. All five checks PROVEN against the current code on
+Dec 28, 2026 (Halmos 0.3.3, bitwuzla, same solver settings; raw output in
+`verification/halmos-rerun-2026-12-28/`):
+
+| # | Property | Check | Result |
+|---|----------|-------|--------|
+| F-a1 | A call raising the origination fee above its current setting always reverts, state unchanged | `check_FeeOriginationRaiseReverts` | **PROVEN** |
+| F-a2 | Same, servicing fee | `check_FeeServicingRaiseReverts` | **PROVEN** |
+| F-a3 | Same, staking spread | `check_FeeStakingSpreadRaiseReverts` | **PROVEN** |
+| F-b | For every successful call, fee-after ≤ fee-before for all three fees, landing exactly on the values passed | `check_FeeSuccessfulCallsMonotone` | **PROVEN** (per-call statement — the property as specified; an earlier two-successive-calls formulation exceeded solver tractability on this harness, two runs killed mid-solve with no verdict) |
+| F-c | After any two calls with arbitrary values (each succeeding or reverting), every fee is still ≤ its hard maximum | `check_FeesNeverAboveHardMax` | **PROVEN** |
+
+Sequences of any length follow by induction: the initial values equal the
+maximums (F-c base), and no successful call can raise any fee (F-b), so no
+sequence of calls can push a fee up or past its cap. The Sol program
+enforces the same rule in its fee setter; this proof covers the EVM
+contracts.
 
 ### A note on solver scoping and timeouts (honest)
 
@@ -220,23 +256,32 @@ per-assertion budget on bitwuzla. In the Dec 26–27 re-run against the
 current code, the symbolic surface grew (auto-stake inside `deposit`,
 servicing accrual through the adapter quote, the borrower-post/funding
 flow) and NO check completed within a 1,500 s full-suite budget or a
-600 s single-check budget. All of these are reported as timeouts, not
-proofs. Raising the budget, splitting the checks further (in particular
-isolating the auto-stake loop from properties that don't concern it), or
-moving them to Kontrol are the known routes to closing them; none has
-been done yet, and this file will say so until one has. Fuzz and
-invariant layers cover the parameter dimensions the proofs sample.
+600 s single-check budget. The Dec 28, 2026 re-run therefore ran every
+check individually with a 1,800 s wall cap per check: five checks
+completed as proofs (including the restated P10, at 808 s of solver time,
+and the transfer-conservation chain that had timed out in every earlier
+attempt), three still timed out, and one could not be evaluated in its
+written form (see the result summary). All timeouts are reported as
+timeouts, not proofs. Raising the budget further, splitting the remaining
+heavy checks further (in particular isolating the auto-stake loop from
+properties that don't concern it), or moving them to Kontrol are the
+known routes to closing the rest; none has been done yet, and this file
+will say so until one has. Fuzz and invariant layers cover the parameter
+dimensions the proofs sample.
 Re-run `script/verify.sh` and check.
 
 ## What is NOT verified
 
-- Formally, against the current (Dec 26, 2026) code: everything in layer 2
-  (see the result summary — proofs exist for the pre-Dec-26 code only, and
-  the re-run is pending). The four properties that timed out even in the
-  earlier run (P4, P5, P9, and the fully funded form of P3/P7) remain
-  unproven in any generation. The Dec 27, 2026 panel-fix generation
-  (119-test layer 1, see REALITY.md's panel-response record) likewise
-  awaits its layer-2 re-run; no property is claimed proven against it.
+- Formally, against the current code: the layer-2 properties whose checks
+  ended in solver timeout in the Dec 28, 2026 re-run — P3/P4/P7 (the fully
+  funded waterfall check), P5a and P5b (the accounting-conservation
+  checks) — and the P3 zero-collateral form, whose written check Halmos
+  0.3.3 cannot evaluate (unsupported cheatcode) and whose re-expression
+  timed out. No counterexample was produced for any of them; they are
+  covered by the fuzz, invariant and exact-amount unit layers, and they
+  are NOT claimed as proven. (P1, P2, P2b, P6, P8, P9, P10 and the five
+  fee-monotonicity checks ARE proven against the current code — see the
+  result summary and the fee table above.)
 - The Uniswap adapter **deployed** anywhere, or a full vault waterfall
   executed against real pools: the adapter is fork-verified standalone
   against the canonical contracts (layer 1b) but remains undeployed, and
@@ -247,6 +292,7 @@ Re-run `script/verify.sh` and check.
   against labeled mocks (layer 1) but has never run against the live SSV
   network, the real deposit contract, or a Hoodi/mainnet validator; the
   layer-2 Halmos properties do not cover it — they are stated against the
-  vault/escrow code only, and the re-run pending there is still pending.
+  vault/escrow code only (the Dec 28, 2026 re-run above is that vault
+  code).
 - Anything about legal enforceability — per the owner's framing, the code is
   the enforceability opinion, and these artifacts are how anyone checks it.

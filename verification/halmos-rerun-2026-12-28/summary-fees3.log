@@ -1,0 +1,6 @@
+=== check_FeeSuccessfulCallsMonotone started 2026-12-28T21:05:45Z ===
+=== check_FeeSuccessfulCallsMonotone exit=0 duration=43s ===
+=== check_FeesNeverAboveHardMax started 2026-12-28T21:06:33Z ===
+=== check_FeesNeverAboveHardMax exit=0 duration=8s ===
+=== check_JuniorCallRefusedWhenCollateralZero started 2026-12-28T21:06:46Z ===
+=== check_JuniorCallRefusedWhenCollateralZero exit=1 duration=769s ===

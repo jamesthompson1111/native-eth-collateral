@@ -1,0 +1,19 @@
+=== check_NoWithdrawWithDebt started 2026-12-28T19:21:05Z ===
+=== check_NoWithdrawWithDebt exit=0 duration=374s ===
+=== check_SurrenderRevertsBeforeLockout started 2026-12-28T19:27:19Z ===
+=== check_SurrenderRevertsBeforeLockout exit=0 duration=9s ===
+=== check_SurrenderCreatesNothing started 2026-12-28T19:27:28Z ===
+=== check_SurrenderCreatesNothing exit=0 duration=40s ===
+=== check_WaterfallPaysCurrentHolderExact started 2026-12-28T19:28:08Z ===
+=== check_WaterfallPaysCurrentHolderExact exit=1 duration=1601s ===
+=== check_JuniorCallRefusedWhenCollateralZero started 2026-12-28T19:54:49Z ===
+=== check_JuniorCallRefusedWhenCollateralZero exit=1 duration=21s ===
+=== check_AccrualFormulaExact started 2026-12-28T19:55:10Z ===
+=== check_AccrualFormulaExact exit=1 duration=984s ===
+=== check_OriginationConservation started 2026-12-28T20:11:34Z ===
+=== check_OriginationConservation exit=1 duration=313s ===
+=== check_TransferConservesAndKeepsRank started 2026-12-28T20:16:47Z ===
+=== check_TransferConservesAndKeepsRank exit=0 duration=73s ===
+=== check_CollateralOutflowsBounded started 2026-12-28T20:18:00Z ===
+=== check_CollateralOutflowsBounded exit=0 duration=814s ===
+ALL DONE 2026-12-28T20:31:34Z

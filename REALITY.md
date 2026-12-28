@@ -1092,6 +1092,17 @@ a directly deployed PristineVault.
   manual is operator replacement (remove → reshare → re-register if a
   cluster operator fails), imposed by the network's own design rather than
   chosen here; see judgment call 11.
+  **Exit-delay realism (Dec 28, 2026):** the escrow sim's documented
+  default exit delay was raised from 7 days to **28 days** to match the
+  real Ethereum validator exit queue (observed ~27–32 days for a full
+  queue, Dec 2026). The new default is marked PRE-GLAMSTERDAM in
+  `StakingManager.sol`: EIP-8061 (targeted Jan 26, 2027) cuts a full exit
+  queue to ~4–5 days, and the default should be lowered to match when the
+  upgrade lands. The change is to the documented default only — the delay
+  remains a constructor/initialize parameter (owner-adjustable via
+  `setExitDelay`), no live testnet vault uses the escrow manager (current
+  generations use SSV clones, whose readiness is arrival-based), so
+  nothing was redeployed for it.
 - **Loan tokens.** `TestToken`s are permissionless-mint Sepolia stand-ins labeled
   "Pristine Test … (Sepolia)". They are not USDC/WBTC/WSOL. Production requires
   the verified token registry and wrapper-risk review in PROTOCOL.md.
