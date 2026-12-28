@@ -4,10 +4,10 @@ A REST API over the **deployed** Pristine Cash contracts on Sepolia
 (chain `11155111`). It reads live on-chain state and builds **unsigned**
 transactions for a wallet to sign. **It never custodies keys.**
 
-- Factory: `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F`
-- Demo vault: `0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0`
+- Factory: `0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b`
+- Demo vault: `0x7FEE604Ce2DB629CF8bB5F2CF8E9d0f959aa8eF9`
 - Default RPC: `https://sepolia.drpc.org`
-- **Public production base URL: `https://pristine-cash.147-182-162-151.sslip.io`**
+- **Public production base URL: `https://api.pristine.cash`**
 
 ## Public read access
 
@@ -25,14 +25,19 @@ pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea
 Send it either way:
 
 ```bash
-curl https://pristine-cash.147-182-162-151.sslip.io/protocol \
+curl https://api.pristine.cash/protocol \
   -H 'x-api-key: pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea'
 # or
-curl https://pristine-cash.147-182-162-151.sslip.io/protocol \
+curl https://api.pristine.cash/protocol \
   -H 'Authorization: Bearer pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea'
 ```
 
 - Missing or wrong key: `401 { "error": … }`.
+- **CORS:** the lender board on the Pristine sites calls this API from the
+  browser; the sites' origins (`pristine.cash`, `sol.pristine.cash`, and
+  their `www` forms) are allowlisted in `src/server.js`. CORS changes
+  reachability, not trust — reads still need the key and `/tx/*` still
+  returns unsigned payloads only.
 - **Rate limits:** 120 requests/minute per public key and 120
   requests/minute per client IP (separate fixed-window buckets). Excess
   returns `429 { "error": … }` with a `Retry-After` header.
@@ -62,7 +67,7 @@ Environment (all optional — see `.env.example`):
 | Var | Default | Meaning |
 |---|---|---|
 | `RPC_URL` | `https://sepolia.drpc.org` | Sepolia RPC endpoint |
-| `FACTORY_ADDRESS` | `0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F` | PristineFactory address |
+| `FACTORY_ADDRESS` | `0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b` | PristineFactory address |
 | `PORT` | `4020` | HTTP port |
 | `PUBLIC_READ_API_KEY` | `pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea` | Public read key gating the read `GET` routes (public by design; see "Public read access") |
 | `PUBLIC_READ_KEY_RATE_LIMIT_PER_MINUTE` | `120` | Fixed-window rate limit per public key |
@@ -84,9 +89,9 @@ provider rejects it.
 ## Endpoints
 
 ```bash
-B=https://pristine-cash.147-182-162-151.sslip.io   # or http://localhost:4020 locally
+B=https://api.pristine.cash   # or http://localhost:4020 locally
 K=pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea   # public read key
-V=0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0   # demo vault
+V=0x7FEE604Ce2DB629CF8bB5F2CF8E9d0f959aa8eF9   # demo vault
 ```
 
 Read examples below pass `-H "x-api-key: $K"` (equivalently
@@ -119,10 +124,14 @@ curl $B/vaults -H "x-api-key: $K"
 ### GET /vaults/:address
 
 Vault detail: borrower/admin/fee recipient/swap adapter/staking manager,
-lockout (`lockoutEnd`, `lockoutActive`), epoch, collateral
-(`collateralEthWei` = liquid + staking-manager locked principal,
-`liquidEthWei`, `stakedEthWei`), `loanCount`, the live `fees` and
-`feeMaximums`, and the wSOL cap (`wsolLoanCap`, `wsolToken`).
+epoch, collateral (`collateralEthWei` = the vault's `totalCollateralEth()`
+— liquid + staked principal, also the servicing basis — plus
+`liquidEthWei`, `stakedEthWei`), the vault-level servicing ledger
+(`servicingLedgerWei`, `totalServicingOwedWei`), any pending surrender
+(`pendingCall`, including its stored `maxEthTotalWei` cap), `loanCount`,
+the live `fees` and `feeMaximums` (three fees only), and the wSOL cap
+(`wsolLoanCap`, `wsolToken`). Enforcement lockouts are per loan — see
+`unlockTime` / `lockoutActive` on each loan.
 
 ```bash
 curl $B/vaults/$V -H "x-api-key: $K"
@@ -130,9 +139,11 @@ curl $B/vaults/$V -H "x-api-key: $K"
 
 ### GET /vaults/:address/offers
 
-All offers. There is no `offerCount` getter on-chain, so the count is
-recovered by scanning `OfferProposed` events from the deploy block
-(12420661) and each offer is then read via `offers(i)`.
+All offers. Offers are posted by the borrower on the borrower's own terms
+(`token`, `principal`, `rateBps`, `lockoutYears`, `expiry`, `epoch`,
+`open` — no lender field). There is no `offerCount` getter on-chain, so
+the count is recovered by scanning `OfferProposed` events from the deploy
+block (12425955) and each offer is then read via `offers(i)`.
 
 ```bash
 curl $B/vaults/$V/offers -H "x-api-key: $K"
@@ -171,32 +182,63 @@ The `fees` + `feeMaximums` + `feeRecipient` subset of the vault detail.
 curl $B/vaults/$V/fees -H "x-api-key: $K"
 ```
 
+### POST /tx/create-vault
+
+Build an unsigned factory `createVault` — open a new vault for a borrower.
+Body: `{ "borrower": "0x…", "expectedExitDuration": 3024000 }` (the exit
+duration is an estimate only and defaults to 35 days). Anyone can open a
+vault naming any borrower; only that borrower can use it. Loan tokens are
+allowlisted per vault by the factory owner after creation.
+
+### POST /tx/deposit
+
+Build an unsigned vault `deposit()` with the ETH amount as the transaction
+value. Body: `{ "vault": "0x…", "amountEth": "0.25" }`. Borrower-only
+on-chain.
+
 ### POST /tx/propose-offer
 
-Build an unsigned `proposeOffer`. `principal` is a decimal string in whole
-tokens, converted with the token's on-chain decimals. The token must be
-allowlisted on the vault (checked live).
+Build an unsigned `proposeOffer` — the borrower posts their terms
+(currency, amount, rate, lockout years). `principal` is a decimal string
+in whole tokens, converted with the token's on-chain decimals. The token
+must be allowlisted on the vault (checked live). Borrower-only on-chain.
 
 ```bash
 curl -X POST $B/tx/propose-offer -H 'content-type: application/json' -d '{
   "vault": "'$V'",
-  "token": "0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E",
+  "token": "0x6d341774316a57b20045Db70bCF21e8d93A0DB6D",
   "principal": "250.5",
   "rateBps": 500,
+  "lockoutYears": 5,
   "expiry": 1800935901
 }'
 ```
 
-### POST /tx/accept-offer
+### POST /tx/fund-offer
 
-Build an unsigned `acceptOffer` (borrower-only on-chain; the offer must be
-open — checked live).
+Build an unsigned `fundOffer`: a lender funds the borrower's posted offer
+exactly as posted (the offer must be open and unexpired — checked live).
+The funder disburses exactly the full posted principal and receives the
+claim NFT; the origination fee is netted out of that funding as it passes
+through the vault, so the borrower receives principal − fee and pays
+nothing separately.
 
 ```bash
-curl -X POST $B/tx/accept-offer -H 'content-type: application/json' -d '{
+curl -X POST $B/tx/fund-offer -H 'content-type: application/json' -d '{
   "vault": "'$V'", "offerId": 0
 }'
 ```
+
+### POST /tx/fund-offer-with-permits
+
+Build an unsigned `fundOfferWithPermits`. Body: `vault`, `offerId`,
+`funder`, and an optional `funderPermit` object
+(`{ value, deadline, v, r, s }`). A permit with `value` 0 counts as not
+presented and is skipped (the funder then needs a standing allowance); a
+presented permit that fails verification reverts the funding. The sender
+must be the funder or present a valid funder permit. There is no
+borrower permit leg: the origination fee is netted out of the funding
+itself, so the borrower signs nothing.
 
 ### POST /tx/repay-direct
 
@@ -211,11 +253,11 @@ curl -X POST $B/tx/repay-direct -H 'content-type: application/json' -d '{
 
 ### POST /tx/transfer-claim
 
-Build an unsigned holder-to-holder `transferFrom` for a claim NFT. The
-payload's warnings state the live transfer fee: **every transfer shaves
-`transferFeeBps` off the claim's outstanding balance** into a fee claim for
-the protocol at the same priority rank. Transferring **to the vault
-address is refused** by this endpoint — that is a surrender, see below.
+Build an unsigned holder-to-holder `transferFrom` for a claim NFT.
+Transfers are **free and move the claim whole**: no fee is taken, the
+claim's outstanding balance and priority rank arrive unchanged, and no
+new claim is minted. Transferring **to the vault address is refused** by
+this endpoint — that is a surrender, see below.
 
 ```bash
 curl -X POST $B/tx/transfer-claim -H 'content-type: application/json' -d '{
@@ -233,8 +275,10 @@ where `data` is the abi-encoded `(uint256 amount)` or
 `(uint256 amount, uint256 maxEthIn)`. Omit `amountDecimal` (or `"0"`) for
 the full claim; `maxEthInWei` caps the ETH the waterfall may spend.
 Surrender *is* the enforcement call — there is no call function. If the
-vault's lockout is still active the payload still builds, but the warnings
-state the vault will refuse receipt until `lockoutEnd`.
+claim's own lockout is still active the payload still builds, but the
+warnings state the vault will refuse receipt until that loan's
+`unlockTime`. A surrender that would recover zero after the seniors are
+paid is refused on-chain by the zero-recovery gate.
 
 ```bash
 curl -X POST $B/tx/surrender -H 'content-type: application/json' -d '{
@@ -257,11 +301,11 @@ Every `POST /tx/*` response has the shape:
 
 ```json
 {
-  "to": "0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0",
+  "to": "0x7FEE604Ce2DB629CF8bB5F2CF8E9d0f959aa8eF9",
   "data": "0x…",
   "value": "0",
   "chainId": 11155111,
-  "method": "proposeOffer(address,uint256,uint256,uint256)",
+  "method": "proposeOffer(address,uint256,uint256,uint256,uint256)",
   "description": "One plain sentence describing the transaction.",
   "warnings": ["…"]
 }
@@ -313,11 +357,8 @@ entirely.
 ### GET /profile/:address
 
 On-chain reputation (aggregated across the borrower's vaults) + the
-socials block. Note: the **deployed Sepolia vaults predate the reputation
-counters**, so for existing borrowers `reputation` reads `null` with
-`reputationAvailable: false` and an explanatory `reputationNote`; the
-counters exist in the current contract source and will read live on the
-next deployment.
+socials block. The deployed Sepolia vaults expose the reputation
+counters, so `reputation` reads live.
 
 ```bash
 curl $B/profile/0x72507af23bD98759824903A3EBb4AdE7877DA0eb -H "x-api-key: $K"
@@ -412,3 +453,24 @@ Demo sends set `gasLimit = estimate × 8`: this Sepolia environment's gas
 accounting runs several × mainnet estimates (see `../REALITY.md`), and gas
 prices are nominal, so the padded limit is cheap insurance against
 out-of-gas failures.
+
+## Hosted MCP (agent interface)
+
+The MCP server (`../mcp`) is **hosted** — an agent connects to a URL with
+the public read key; there is nothing to install or run:
+
+- Endpoint: `https://api.pristine.cash/mcp` (MCP streamable HTTP transport)
+- Auth: the same public read key as above, sent as `x-api-key` or
+  `Authorization: Bearer <key>`. Missing/wrong key: `401`. Rate limit:
+  120 requests/minute per client IP.
+- The hosted server holds **no keys** and never signs: read tools return
+  live protocol state, and action tools return the same unsigned
+  transaction payloads as `/tx/*` for the caller's wallet to sign. Demo
+  execution is disabled in the hosted deployment.
+- Deployment: systemd unit `pristine-cash-mcp` on the API droplet
+  (`/opt/pristine-cash-host/mcp`, port 4022; Caddy routes
+  `api.pristine.cash/mcp*` to it). It imports this API's deployed
+  `src/chain.js` through the `/opt/pristine-cash-host/api` symlink, so the
+  hosted tools always run the same chain logic as this REST API.
+- Running the MCP server locally over stdio is still supported — see
+  `../mcp/README.md`.

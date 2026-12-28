@@ -7,27 +7,48 @@
 // Interface (also imported by the MCP server in ../mcp):
 //   createClient({ rpcUrl, factoryAddress }) -> {
 //     protocolInfo, listVaults, vaultDetail, listOffers, listLoans,
-//     getLoan, getClaim, getFees,
-//     buildProposeOffer, buildAcceptOffer, buildRepayDirect,
-//     buildTransferClaim, buildSurrender
+//     getLoan, getClaim, getFees, getBorrowerRep,
+//     buildCreateVault, buildDeposit,
+//     buildProposeOffer, buildFundOffer, buildFundOfferWithPermits,
+//     buildRepayDirect, buildTransferClaim, buildSurrender
 //   }
 //
 // All on-chain amounts are returned as decimal strings of base units, plus a
 // `formatted` decimal rendering wherever the token (and its decimals) is known.
 
 import { ethers } from "ethers";
-import { FACTORY_ABI, VAULT_ABI, VAULT_EVENTS_ABI, ERC20_ABI, STAKING_MANAGER_ABI } from "./abi.js";
+import { FACTORY_ABI, VAULT_ABI, VAULT_EVENTS_ABI, ERC20_ABI } from "./abi.js";
 
 export const CHAIN_ID = 11155111;
 export const NETWORK = "sepolia";
 export const DEFAULT_RPC_URL = "https://sepolia.drpc.org";
-export const DEFAULT_FACTORY_ADDRESS = "0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F";
-// Block the factory + demo vault were deployed in (see REALITY.md). Offer
-// enumeration scans OfferProposed logs starting here.
-export const DEPLOY_BLOCK = 12420661;
+export const DEFAULT_FACTORY_ADDRESS = "0x4E1CAc95cb0CfcC1fb3A2Ff7d3f473b50b9D45a3";
+// Block the current factory + demo vault were deployed in (the
+// burn-on-repayment redeploy, see REALITY.md). Offer enumeration scans
+// OfferProposed logs starting here.
+export const DEPLOY_BLOCK = 12429393;
 
 const LOAN_STATUSES = ["Active", "Repaid", "ResolvedUnrecovered"];
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+// Optional token registry (env TOKEN_REGISTRY, a JSON object mapping a
+// token address to { symbol, decimals }): entries override the on-chain
+// ERC-20 metadata for display and denomination. The Sepolia tEURC
+// stand-in is registered as { "symbol": "EURC", "decimals": 6 } so its
+// offers and loans denominate as EURC. Unregistered tokens fall back to
+// their on-chain decimals()/symbol()/name().
+const TOKEN_REGISTRY = (() => {
+  try {
+    const raw = process.env.TOKEN_REGISTRY;
+    if (!raw) return new Map();
+    const obj = JSON.parse(raw);
+    return new Map(
+      Object.entries(obj).map(([addr, v]) => [ethers.getAddress(addr), v])
+    );
+  } catch {
+    return new Map();
+  }
+})();
 
 function requireAddress(value, field) {
   if (typeof value !== "string" || !ethers.isAddress(value)) {
@@ -98,6 +119,17 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
   async function tokenInfo(token) {
     const addr = ethers.getAddress(token);
     if (tokenCache.has(addr)) return tokenCache.get(addr);
+    const registered = TOKEN_REGISTRY.get(addr);
+    if (registered) {
+      const info = {
+        address: addr,
+        decimals: Number(registered.decimals ?? 18),
+        symbol: registered.symbol ?? null,
+        name: registered.name ?? null,
+      };
+      tokenCache.set(addr, info);
+      return info;
+    }
     const c = new ethers.Contract(addr, ERC20_ABI, provider);
     let info;
     try {
@@ -155,31 +187,27 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
   }
 
   async function readFees(v) {
+    // The clean stack: exactly three fees (origination, servicing, staking
+    // spread). There is no repayment fee, no enforcement fee and no
+    // transfer fee in this generation. Each fee's maximum is its starting
+    // value; the on-chain ratchet only turns down.
     const [
-      originationBps, servicingBps, repaymentBps, enforcementBps, stakingSpreadBps, transferBps,
-      maxOriginationBps, maxServicingBps, maxRepaymentBps, maxEnforcementBps, maxStakingSpreadBps, maxTransferBps,
+      originationBps, servicingBps, stakingSpreadBps,
+      maxOriginationBps, maxServicingBps, maxStakingSpreadBps,
     ] = await Promise.all([
-      v.originationFeeBps(), v.servicingFeeBps(), v.repaymentFeeBps(),
-      v.enforcementFeeBps(), v.stakingSpreadBps(), v.transferFeeBps(),
-      v.MAX_ORIGINATION_BPS(), v.MAX_SERVICING_BPS(), v.MAX_REPAYMENT_BPS(),
-      v.MAX_ENFORCEMENT_BPS(), v.MAX_STAKING_SPREAD_BPS(), v.MAX_TRANSFER_FEE_BPS(),
+      v.originationFeeBps(), v.servicingFeeBps(), v.stakingSpreadBps(),
+      v.MAX_ORIGINATION_BPS(), v.MAX_SERVICING_BPS(), v.MAX_STAKING_SPREAD_BPS(),
     ]);
     return {
       fees: {
         originationBps: Number(originationBps),
         servicingBps: Number(servicingBps),
-        repaymentBps: Number(repaymentBps),
-        enforcementBps: Number(enforcementBps),
         stakingSpreadBps: Number(stakingSpreadBps),
-        transferBps: Number(transferBps),
       },
       feeMaximums: {
         originationBps: Number(maxOriginationBps),
         servicingBps: Number(maxServicingBps),
-        repaymentBps: Number(maxRepaymentBps),
-        enforcementBps: Number(maxEnforcementBps),
         stakingSpreadBps: Number(maxStakingSpreadBps),
-        transferBps: Number(maxTransferBps),
       },
     };
   }
@@ -189,22 +217,18 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     const addr = v.target;
     const [
       borrower, admin, feeRecipient, swapAdapter, stakingManager,
-      lockoutEnd, epoch, liquidEthWei, loanCount, wsolLoanCap, wsolToken,
-      feeData, latestBlock,
+      epoch, liquidEthWei, loanCount, wsolLoanCap, wsolToken,
+      totalCollateralWei, servicingLedgerWei, totalServicingOwedWei, pending,
+      feeData,
     ] = await Promise.all([
       v.borrower(), v.admin(), v.feeRecipient(), v.swapAdapter(), v.stakingManager(),
-      v.lockoutEnd(), v.epoch(), v.liquidEth(), v.loanCount(), v.wsolLoanCap(), v.wsolToken(),
-      readFees(v), provider.getBlock("latest"),
+      v.epoch(), v.liquidEth(), v.loanCount(), v.wsolLoanCap(), v.wsolToken(),
+      v.totalCollateralEth(), v.servicingLedger(), v.totalServicingOwed(), v.pendingCall(),
+      readFees(v),
     ]);
-    // Collateral = liquid ETH in the vault + principal locked in the staking
-    // manager. If the staking read fails, fall back to liquid only.
-    let stakedWei = 0n;
-    try {
-      const sm = new ethers.Contract(stakingManager, STAKING_MANAGER_ABI, provider);
-      stakedWei = await sm.totalLockedPrincipal();
-    } catch { /* staked leg unavailable; collateralEthWei = liquid only */ }
-    const lockoutEndNum = Number(lockoutEnd);
-    const now = latestBlock ? latestBlock.timestamp : Math.floor(Date.now() / 1000);
+    // totalCollateralEth() is the vault's own accounting: liquid ETH plus
+    // staked principal — also the servicing basis. Staked = total − liquid.
+    const stakedWei = totalCollateralWei >= liquidEthWei ? totalCollateralWei - liquidEthWei : 0n;
     return {
       address: addr,
       borrower,
@@ -212,12 +236,24 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
       feeRecipient,
       swapAdapter,
       stakingManager,
-      lockoutEnd: lockoutEndNum,
-      lockoutActive: lockoutEndNum > now,
       epoch: Number(epoch),
-      collateralEthWei: (liquidEthWei + stakedWei).toString(),
+      collateralEthWei: totalCollateralWei.toString(),
       liquidEthWei: liquidEthWei.toString(),
       stakedEthWei: stakedWei.toString(),
+      // Servicing is vault-level in this generation: one ETH ledger accrued
+      // at servicingFeeBps/yr on the TOTAL collateral, only while at least
+      // one loan is active. servicingLedgerWei is the accrued-but-not-yet-
+      // collected balance; totalServicingOwedWei is the vault's own total.
+      servicingLedgerWei: servicingLedgerWei.toString(),
+      totalServicingOwedWei: totalServicingOwedWei.toString(),
+      pendingCall: {
+        active: pending.active,
+        loanId: pending.active ? Number(pending.loanId) : null,
+        amount: pending.amount.toString(),
+        full: pending.full,
+        surrenderedBy: pending.surrenderedBy,
+        maxEthTotalWei: pending.maxEthTotal.toString(),
+      },
       loanCount: Number(loanCount),
       fees: feeData.fees,
       feeMaximums: feeData.feeMaximums,
@@ -252,12 +288,15 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
       const info = await amountFields(o.token, o.principal);
       out.push({
         offerId: i,
-        lender: o.lender,
+        // Offers are posted by the BORROWER on the borrower's own terms
+        // (currency, amount, rate, lockout years); a lender funds them as
+        // posted. There is no lender field on an offer.
         token: info.token,
         tokenSymbol: info.tokenSymbol,
         principal: o.principal.toString(),
         principalFormatted: info.formatted,
         rateBps: Number(o.rateBps),
+        lockoutYears: Number(o.lockoutYears),
         expiry: Number(o.expiry),
         epoch: Number(o.epoch),
         open: o.open,
@@ -271,13 +310,16 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     if (!Number.isInteger(loanId) || loanId < 0 || loanId >= count) {
       throw new Error(`loan ${loanId} does not exist on vault ${v.target} (loanCount is ${count})`);
     }
-    const [l, debt, servicingOwed, claimTokenId] = await Promise.all([
+    const [l, debt, servicingOwed, claimTokenId, latestBlock] = await Promise.all([
       v.loans(loanId), v.debtOf(loanId), v.servicingOwedOf(loanId), v.claimTokenId(loanId),
+      provider.getBlock("latest"),
     ]);
     let holder = null;
     try { holder = await v.holderOf(loanId); } catch { /* claim burned / not minted */ }
     const info = await tokenInfo(l.token);
     const f = (x) => fmt(x, info.decimals);
+    const unlockTime = Number(l.unlockTime);
+    const now = latestBlock ? latestBlock.timestamp : Math.floor(Date.now() / 1000);
     return {
       loanId,
       claimTokenId: Number(claimTokenId),
@@ -300,6 +342,11 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
       shortfall: l.shortfall.toString(),
       shortfallFormatted: f(l.shortfall),
       fundedAt: Number(l.fundedAt),
+      // The lockout is a per-loan term: this claim cannot be surrendered
+      // for enforcement before its own unlockTime (funding time + the
+      // lockout years on the borrower's posted terms).
+      unlockTime,
+      lockoutActive: unlockTime > now,
     };
   }
 
@@ -337,19 +384,10 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
   }
 
   // ---- borrower reputation (profile layer reads) ---------------------------
-  // The current PristineVault source exposes public reputation counters —
-  // the protocol's underwriting layer. They are read with a minimal ABI
-  // fragment because api/src/abi.js tracks the DEPLOYED Sepolia generation,
-  // which predates the counters: on those vaults the calls revert and the
-  // reputation is reported as unavailable rather than faked.
-
-  const REP_COUNTERS_ABI = [
-    "function loansTaken() view returns (uint256)",
-    "function loansFullyRepaid() view returns (uint256)",
-    "function loansShorted() view returns (uint256)",
-    "function totalRepaid() view returns (uint256)",
-    "function totalShortfall() view returns (uint256)",
-  ];
+  // PristineVault exposes public reputation counters — the protocol's
+  // underwriting layer. They are part of VAULT_ABI in the current
+  // deployment; if a vault's calls ever revert, that vault's reputation is
+  // reported as unavailable rather than faked.
 
   async function getBorrowerRep(address) {
     const addr = requireAddress(address, "address");
@@ -357,7 +395,7 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     const perVault = [];
     let totals = null;
     for (const v of mine) {
-      const c = new ethers.Contract(v.address, REP_COUNTERS_ABI, provider);
+      const c = vaultContract(v.address);
       try {
         const [taken, fullyRepaid, shorted, repaid, shortfall] = await Promise.all([
           c.loansTaken(), c.loansFullyRepaid(), c.loansShorted(), c.totalRepaid(), c.totalShortfall(),
@@ -397,7 +435,7 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     };
     if (mine.length > 0 && totals === null) {
       out.reputationNote =
-        "This borrower's vault(s) do not expose the reputation counters: the deployed Sepolia generation predates them. The counters exist in the current contract source and will read live on the next deployment.";
+        "This borrower's vault(s) did not answer the reputation-counter reads, so no reputation is shown rather than a fabricated one.";
     }
     if (mine.length === 0) {
       out.reputationNote = "This address is not the borrower of any vault on this factory yet, so there is no on-chain reputation to show.";
@@ -412,45 +450,135 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     return { to: vaultAddr, data, value: "0", chainId: CHAIN_ID, method, description, warnings };
   }
 
-  async function buildProposeOffer(address, { token, principal, rateBps, expiry } = {}) {
+  async function buildCreateVault({ borrower, expectedExitDuration } = {}) {
+    const borrowerAddr = requireAddress(borrower, "borrower");
+    // Estimate only (gates nothing on-chain): the SSV research default of
+    // 35 days, in seconds, unless the caller passes their own estimate.
+    const exit = expectedExitDuration === undefined
+      ? 35 * 24 * 60 * 60
+      : requireNonNegativeInt(expectedExitDuration, "expectedExitDuration");
+    const data = factory.interface.encodeFunctionData("createVault", [borrowerAddr, exit]);
+    return {
+      to: factoryAddr,
+      data,
+      value: "0",
+      chainId: CHAIN_ID,
+      method: "createVault(address,uint256)",
+      description: `Open a new Pristine vault for borrower ${borrowerAddr} on factory ${factoryAddr}. The new vault's address is returned by the transaction receipt (VaultCreated event).`,
+      warnings: [
+        "Anyone can open a vault naming any borrower; only that borrower can deposit collateral, post offers and repay on it.",
+        "Loan tokens are allowlisted per vault by the factory owner after creation — a brand-new vault cannot take offers in a token until the factory owner allowlists it.",
+      ],
+    };
+  }
+
+  async function buildDeposit(address, amountEth) {
+    const v = vaultContract(address);
+    const wei = parseDecimalAmount(amountEth, 18, "amountEth");
+    if (wei <= 0n) throw new Error(`amountEth must be greater than zero, got: ${amountEth}`);
+    const data = vaultIface.encodeFunctionData("deposit", []);
+    const p = payload(
+      v.target, "deposit()", data,
+      `Deposit ${amountEth} ETH of collateral into vault ${v.target}. Whole 32 ETH tranches auto-stake; the remainder stays liquid.`,
+      ["Only the vault's borrower can deposit. The ETH is sent as the transaction value."]
+    );
+    p.value = wei.toString();
+    return p;
+  }
+
+  async function buildProposeOffer(address, { token, principal, rateBps, lockoutYears, expiry } = {}) {
     const v = vaultContract(address);
     const tokenAddr = requireAddress(token, "token");
     const allowed = await v.allowedToken(tokenAddr);
     if (!allowed) {
-      throw new Error(`token ${tokenAddr} is not allowlisted on vault ${v.target} — the vault would revert with "vault: token not allowed"`);
+      throw new Error(`token ${tokenAddr} is not allowlisted on vault ${v.target} — the vault would revert (TokenNotAllowed)`);
     }
     const info = await tokenInfo(tokenAddr);
     const principalWei = parseDecimalAmount(principal, info.decimals, "principal");
     if (principalWei <= 0n) throw new Error(`principal must be greater than zero, got: ${principal}`);
     const rate = requireNonNegativeInt(rateBps, "rateBps");
     if (rate > 10000) throw new Error(`rateBps must be <= 10000 (100%), got: ${rateBps}`);
+    const lockout = requireNonNegativeInt(lockoutYears, "lockoutYears");
+    if (lockout > 100) throw new Error(`lockoutYears must be <= 100 (the on-chain sanity cap), got: ${lockoutYears}`);
     const exp = requireNonNegativeInt(expiry, "expiry");
     const now = Math.floor(Date.now() / 1000);
     if (exp <= now) throw new Error(`expiry ${exp} is in the past (now ${now}) — pass a future unix timestamp in seconds`);
-    const data = vaultIface.encodeFunctionData("proposeOffer", [tokenAddr, principalWei, rate, exp]);
+    const data = vaultIface.encodeFunctionData("proposeOffer", [tokenAddr, principalWei, rate, lockout, exp]);
     return payload(
-      v.target, "proposeOffer(address,uint256,uint256,uint256)", data,
-      `Propose a loan offer of ${principal} ${info.symbol ?? tokenAddr} at ${rate} bps to vault ${v.target}; funds move only if the borrower accepts.`,
-      ["Proposing an offer moves no funds. The lender must hold the principal and approve the vault before the borrower can accept."]
+      v.target, "proposeOffer(address,uint256,uint256,uint256,uint256)", data,
+      `Post terms to borrow ${principal} ${info.symbol ?? tokenAddr} at ${rate} bps with a ${lockout}-year lockout on vault ${v.target}.`,
+      [
+        "Terms are always borrower-set: only the vault's borrower can post an offer, and a lender can only fund these exact terms (currency, amount, rate, lockout years) or pass — funding cannot change them.",
+        "Posting an offer moves no funds. The claim's enforcement lockout runs per loan: unlock time = funding time + lockout years.",
+      ]
     );
   }
 
-  async function buildAcceptOffer(address, offerId) {
-    const v = vaultContract(address);
+  async function readOpenOffer(v, offerId) {
     const id = requireNonNegativeInt(offerId, "offerId");
     let o;
     try { o = await v.offers(id); } catch { o = null; }
-    if (!o || o.lender === ZERO_ADDRESS) throw new Error(`offer ${id} does not exist on vault ${v.target}`);
-    if (!o.open) throw new Error(`offer ${id} is not open on vault ${v.target} (already accepted or cancelled)`);
+    if (!o || o.token === ZERO_ADDRESS) throw new Error(`offer ${id} does not exist on vault ${v.target}`);
+    if (!o.open) throw new Error(`offer ${id} is not open on vault ${v.target} (already funded or cancelled)`);
+    const now = Math.floor(Date.now() / 1000);
+    if (Number(o.expiry) <= now) throw new Error(`offer ${id} on vault ${v.target} expired at ${Number(o.expiry)}`);
+    return { id, o };
+  }
+
+  function fundWarnings(info, o) {
+    return [
+      "Funding takes the borrower's posted terms exactly as they are — amount, rate and lockout years cannot be changed at funding.",
+      "The funder disburses exactly the FULL posted principal and receives the claim NFT. The origination fee (live originationFeeBps) is netted out of that funding as it passes through the vault: the fee recipient receives the fee and the borrower receives principal − fee, while the loan's principal (the repayment obligation) stays the full posted amount. The fee never comes out of collateral.",
+      "The funder must have approved the vault to pull the principal, or the call reverts. The borrower needs no approval, token balance, or signature at funding.",
+      `This claim's enforcement lockout is per loan: unlock time = funding time + ${Number(o.lockoutYears)} year(s). Before that time the vault refuses surrender of this claim.`,
+    ];
+  }
+
+  async function buildFundOffer(address, offerId) {
+    const v = vaultContract(address);
+    const { id, o } = await readOpenOffer(v, offerId);
     const info = await tokenInfo(o.token);
-    const data = vaultIface.encodeFunctionData("acceptOffer", [id]);
+    const data = vaultIface.encodeFunctionData("fundOffer", [id]);
     return payload(
-      v.target, "acceptOffer(uint256)", data,
-      `Accept offer ${id}: borrow ${fmt(o.principal, info.decimals)} ${info.symbol ?? o.token} at ${Number(o.rateBps)} bps; a claim NFT is minted to the lender.`,
+      v.target, "fundOffer(uint256)", data,
+      `Fund offer ${id}: lend ${fmt(o.principal, info.decimals)} ${info.symbol ?? o.token} at ${Number(o.rateBps)} bps with a ${Number(o.lockoutYears)}-year lockout to the borrower of vault ${v.target}; a claim NFT is minted to the funder.`,
+      fundWarnings(info, o)
+    );
+  }
+
+  const ZERO_BYTES32 = "0x" + "00".repeat(32);
+  function permitArg(p, field) {
+    if (p === undefined || p === null) {
+      // An unpresented permit: value 0 tells the contract to skip it.
+      return { value: 0n, deadline: 0n, v: 0, r: ZERO_BYTES32, s: ZERO_BYTES32 };
+    }
+    const value = (() => { try { return BigInt(p.value); } catch { throw new Error(`${field}.value must be an integer string of base units, got: ${p.value}`); } })();
+    if (value < 0n) throw new Error(`${field}.value must not be negative, got: ${p.value}`);
+    const deadline = requireNonNegativeInt(p.deadline, `${field}.deadline`);
+    const vNum = requireNonNegativeInt(p.v, `${field}.v`);
+    for (const k of ["r", "s"]) {
+      if (typeof p[k] !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(p[k])) {
+        throw new Error(`${field}.${k} must be a 0x-prefixed 32-byte hex string`);
+      }
+    }
+    return { value, deadline: BigInt(deadline), v: vNum, r: p.r, s: p.s };
+  }
+
+  async function buildFundOfferWithPermits(address, { offerId, funder, funderPermit } = {}) {
+    const v = vaultContract(address);
+    const { id, o } = await readOpenOffer(v, offerId);
+    const funderAddr = requireAddress(funder, "funder");
+    const fp = permitArg(funderPermit, "funderPermit");
+    const info = await tokenInfo(o.token);
+    const data = vaultIface.encodeFunctionData("fundOfferWithPermits", [id, funderAddr, fp]);
+    return payload(
+      v.target, "fundOfferWithPermits(uint256,address,(uint256,uint256,uint8,bytes32,bytes32))", data,
+      `Fund offer ${id} for funder ${funderAddr}: lend ${fmt(o.principal, info.decimals)} ${info.symbol ?? o.token} at ${Number(o.rateBps)} bps with a ${Number(o.lockoutYears)}-year lockout; a claim NFT is minted to the funder.`,
       [
-        "Only the vault borrower can send this transaction; anyone else's call reverts.",
-        "The borrower pays the origination fee from their own funds in the loan currency on top — fees never come out of collateral.",
-        "The lender must have approved the vault to pull the principal, and the borrower the origination fee, or the call reverts.",
+        ...fundWarnings(info, o),
+        "Permit semantics: a permit with value 0 is treated as NOT presented and skipped. A presented permit (value > 0) that fails verification reverts the whole funding — there is no silent fallback to a standing allowance for a presented permit.",
+        "Authorization: the transaction sender must be the funder, OR the funder permit must verify. A third party can relay funding only with a valid funder permit; it cannot settle funding out of a stranger's allowance by naming them.",
+        "Where the funder permit is omitted, the funder needs a standing ERC-20 allowance to the vault instead. There is no borrower permit leg: the origination fee is netted out of the funding itself, so the borrower signs nothing.",
       ]
     );
   }
@@ -468,8 +596,8 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
       `Repay ${debtAmountDecimal} ${loan.tokenSymbol ?? loan.token} of debt on loan ${id} directly to the current claim holder.`,
       [
         "Only the vault borrower can send this transaction.",
-        "A repayment fee (live repaymentFeeBps) is charged to the borrower ON TOP of this amount in the loan currency — approve principal + fee.",
-        "Accrued servicing owed to the fee recipient is collected from the borrower in the same transaction.",
+        "There is NO repayment fee: the payment goes to the current claim holder whole. Approve the vault for exactly this amount.",
+        "Accrued servicing (0.1%/yr on the vault's total collateral, in ETH) is drawn from the vault's liquid collateral to the fee recipient at this settlement touch — it is never netted out of this loan-token payment.",
       ]
     );
   }
@@ -493,13 +621,12 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     if (ethers.getAddress(owner) !== fromAddr) {
       throw new Error(`from ${fromAddr} does not hold claim token ${tid} on vault ${v.target} — current holder is ${owner}`);
     }
-    const transferBps = Number(await v.transferFeeBps());
     const data = vaultIface.encodeFunctionData("transferFrom", [fromAddr, toAddr, tid]);
     return payload(
       v.target, "transferFrom(address,address,uint256)", data,
       `Transfer claim token ${tid} (loan ${tid - 1}) from ${fromAddr} to ${toAddr}.`,
       [
-        `Every holder-to-holder transfer shaves the transfer fee — currently ${transferBps} bps (${transferBps / 100}%) — off the claim's outstanding balance, and the shaved slice is minted to the protocol fee recipient as its own claim at the same priority rank. The claim the recipient ends up holding is smaller than the claim you send. Repeated transfers compound the haircut.`,
+        "Transfers are free and move the claim whole: no fee is taken, the claim's outstanding balance and priority rank arrive unchanged, and no new claim is minted. After the transfer, ALL future payments for this loan go to the NEW holder.",
         "Transferring TO the vault address is a surrender, not a transfer — use POST /tx/surrender for that.",
       ]
     );
@@ -539,14 +666,12 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     data = vaultIface.encodeFunctionData("safeTransferFrom(address,address,uint256,bytes)", [fromAddr, v.target, tid, encoded]);
     const warnings = [
       "Surrender IS the enforcement call: safe-transferring the claim NFT to the vault runs the senior-first waterfall in the same transaction. Seniors are paid in full before the surrendering holder's own ask; claims junior to yours are untouched.",
-      "The surrendering holder pays the enforcement fee (live enforcementFeeBps) ON TOP of recoveries, from their own funds in each recovered claim's currency — hold and approve those currencies or the surrender reverts whole.",
-      "Surrender is redemption, not a holder-to-holder transfer: the transfer haircut does NOT apply.",
+      "There is NO enforcement fee: recoveries are paid per the waterfall with no protocol cut, and the surrendering holder pays nothing on top.",
+      "Zero-recovery gate: the surrender executes only if you would recover more than zero after the seniors are paid. If the collateral covers only the seniors (or less), the vault refuses receipt (SurrenderRecoversNothing) — your claim stays with you and nothing is settled or written off.",
     ];
-    const [lockoutEnd, latestBlock] = await Promise.all([v.lockoutEnd(), provider.getBlock("latest")]);
-    const now = latestBlock ? latestBlock.timestamp : Math.floor(Date.now() / 1000);
-    if (Number(lockoutEnd) > now) {
+    if (loan.lockoutActive) {
       warnings.unshift(
-        `LOCKOUT ACTIVE: this vault's enforcement lockout runs until lockoutEnd ${Number(lockoutEnd)} (${new Date(Number(lockoutEnd) * 1000).toISOString()}). The vault will REFUSE receipt of the claim until then — this transaction will revert if sent before that date.`
+        `LOCKOUT ACTIVE: this claim's own enforcement lockout runs until unlockTime ${loan.unlockTime} (${new Date(loan.unlockTime * 1000).toISOString()}). The vault will REFUSE receipt of the claim until then — this transaction will revert if sent before that time. (Lockouts are per loan in this generation, set by the lockout years on the borrower's posted terms.)`
       );
     }
     return payload(
@@ -568,8 +693,11 @@ export function createClient({ rpcUrl, factoryAddress } = {}) {
     getClaim,
     getFees,
     getBorrowerRep,
+    buildCreateVault,
+    buildDeposit,
     buildProposeOffer,
-    buildAcceptOffer,
+    buildFundOffer,
+    buildFundOfferWithPermits,
     buildRepayDirect,
     buildTransferClaim,
     buildSurrender,

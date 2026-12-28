@@ -198,17 +198,38 @@ const routes = [
   { method: "GET", pattern: /^\/vaults\/([^/]+)\/claims\/(\d+)$/, handler: async (m) => client.getClaim(m[1], Number(m[2])) },
   { method: "GET", pattern: /^\/vaults\/([^/]+)\/fees$/, handler: async (m) => client.getFees(m[1]) },
   {
+    method: "POST", pattern: /^\/tx\/create-vault$/,
+    handler: async (m, body) => {
+      requireFields(body, ["borrower"]);
+      return maybeExecute(await client.buildCreateVault(body), body);
+    },
+  },
+  {
+    method: "POST", pattern: /^\/tx\/deposit$/,
+    handler: async (m, body) => {
+      requireFields(body, ["vault", "amountEth"]);
+      return maybeExecute(await client.buildDeposit(body.vault, body.amountEth), body);
+    },
+  },
+  {
     method: "POST", pattern: /^\/tx\/propose-offer$/,
     handler: async (m, body) => {
-      requireFields(body, ["vault", "token", "principal", "rateBps", "expiry"]);
+      requireFields(body, ["vault", "token", "principal", "rateBps", "lockoutYears", "expiry"]);
       return maybeExecute(await client.buildProposeOffer(body.vault, body), body);
     },
   },
   {
-    method: "POST", pattern: /^\/tx\/accept-offer$/,
+    method: "POST", pattern: /^\/tx\/fund-offer$/,
     handler: async (m, body) => {
       requireFields(body, ["vault", "offerId"]);
-      return maybeExecute(await client.buildAcceptOffer(body.vault, body.offerId), body);
+      return maybeExecute(await client.buildFundOffer(body.vault, body.offerId), body);
+    },
+  },
+  {
+    method: "POST", pattern: /^\/tx\/fund-offer-with-permits$/,
+    handler: async (m, body) => {
+      requireFields(body, ["vault", "offerId", "funder"]);
+      return maybeExecute(await client.buildFundOfferWithPermits(body.vault, body), body);
     },
   },
   {
@@ -280,10 +301,40 @@ const routes = [
   },
 ];
 
+// ---- CORS ---------------------------------------------------------------------
+// The lender board on the Pristine sites calls this API from the browser.
+// Only the sites' own origins are allowed. CORS changes reachability, not
+// trust: reads still need the public read key and /tx/* still returns
+// unsigned payloads only — this API never custodies keys.
+const CORS_ORIGINS = new Set([
+  "https://pristine.cash",
+  "https://www.pristine.cash",
+  "https://sol.pristine.cash",
+  "https://www.sol.pristine.cash",
+]);
+
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && CORS_ORIGINS.has(origin)) {
+    res.setHeader("access-control-allow-origin", origin);
+    res.setHeader("vary", "Origin");
+    return true;
+  }
+  return false;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (applyCors(req, res) && req.method === "OPTIONS") {
+      res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("access-control-allow-headers", "x-api-key, authorization, content-type");
+      res.setHeader("access-control-max-age", "86400");
+      res.writeHead(204);
+      return res.end();
+    }
 
     // The public read key can never authorize a write: reject it explicitly
     // (403) on profile mutations before any normal (signature/session) auth.

@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Developers — Pristine Cash</title>
-<meta name="description" content="Pristine Cash API and AI interface. Sepolia testnet.">
+<title data-i18n="meta.docs.title">Developers — Pristine Cash</title>
+<meta name="description" data-i18n-content="meta.docs.desc.cash" content="Pristine Cash API and agent interface. Sepolia testnet.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
 </head>
 <body>
 
@@ -14,92 +15,68 @@
   <div class="topbar-inner">
     <a class="wordmark" href="index.html">Pristine <span>Cash</span></a>
     <nav>
-      <a href="index.html#how">How it works</a>
-      <a href="index.html#fees">Fees</a>
-      <a href="index.html#proof">Proof</a>
-      <a href="index.html#testnet">Testnet</a>
-      <a href="docs.html">Developers</a>
+      <a href="index.html#how" data-i18n="nav.how">How it works</a>
+      <a href="index.html#fees" data-i18n="nav.fees">Fees</a>
+      <a href="index.html#proof" data-i18n="nav.proof">Proof</a>
+      <a href="index.html#testnet" data-i18n="nav.testnet">Testnet</a>
+      <a href="docs.html" data-i18n="nav.dev">Developers</a>
     </nav>
+    <select id="langSwitch" class="lang-switch" aria-label="Language"></select>
   </div>
 </header>
 
 <main class="wrap">
 
   <div class="page-head">
-    <h1>Developers</h1>
-    <p>Two ways in. Same protocol.</p>
+    <h1 data-i18n="docs.h1">Developers</h1>
+    <p data-i18n="docs.sub">Two ways in. Same protocol.</p>
   </div>
 
   <section id="api">
-    <h2>API</h2>
-    <p class="muted">A REST API reads live protocol state and builds unsigned transactions. It never holds keys — your wallet signs.</p>
-    <p class="muted">Base URL: <code>https://pristine-cash.147-182-162-151.sslip.io</code>. Read endpoints require the public read key <code>pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea</code> (send it as <code>x-api-key</code> or <code>Authorization: Bearer &lt;key&gt;</code>); the key is read-only, and the <a href="terms.html">terms page</a> always carries the current key.</p>
-    <table>
-      <thead>
-        <tr><th scope="col">Method</th><th scope="col">Endpoint</th></tr>
-      </thead>
-      <tbody>
-        <tr><td class="method">GET</td><td><code>/protocol</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address/offers</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address/loans</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address/loans/:loanId</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address/claims/:tokenId</code></td></tr>
-        <tr><td class="method">GET</td><td><code>/vaults/:address/fees</code></td></tr>
-        <tr><td class="method">POST</td><td><code>/tx/propose-offer</code></td></tr>
-        <tr><td class="method">POST</td><td><code>/tx/accept-offer</code></td></tr>
-        <tr><td class="method">POST</td><td><code>/tx/repay-direct</code></td></tr>
-        <tr><td class="method">POST</td><td><code>/tx/transfer-claim</code></td></tr>
-        <tr><td class="method">POST</td><td><code>/tx/surrender</code></td></tr>
-      </tbody>
-    </table>
-
-<pre>curl $API/vaults -H "x-api-key: pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea"</pre>
-
-<pre>curl -X POST $API/tx/propose-offer \
-  -H "Content-Type: application/json" \
-  -d '{
-    "vault": "0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0",
-    "token": "0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E",
-    "amount": "1000000000"
-  }'</pre>
-
-    <p class="note">Full OpenAPI spec and run instructions live in the repo under <code>api/</code>.</p>
+    <h2 data-i18n="docs.api.h">API</h2>
+    <p class="muted"><span data-i18n="docs.api.base">Base URL:</span> <code>https://api.pristine.cash</code></p>
+    <p class="muted" data-i18n-html="docs.api.reads">Reads return live protocol state — vaults, offers, loans, fees, borrower rep. Send the public read key (read-only; the <a href="terms.html">terms page</a> always carries the current one) as <code>x-api-key</code> or <code>Authorization: Bearer &lt;key&gt;</code>:</p>
+<pre><code>pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea</code></pre>
+<pre>curl https://api.pristine.cash/protocol \
+  -H "x-api-key: pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea"</pre>
   </section>
 
-  <section id="ai">
-    <h2>AI interface</h2>
-    <p class="muted">An MCP server exposes the same protocol as tools, so an AI agent can read vaults and act without ever touching the contracts directly. In testnet demo mode it can execute with a testnet-only key; otherwise it returns unsigned transactions for a wallet to sign.</p>
-    <table>
-      <thead>
-        <tr><th scope="col">Tool</th></tr>
-      </thead>
-      <tbody>
-        <tr><td><code>pristine_protocol_info</code></td></tr>
-        <tr><td><code>pristine_list_vaults</code></td></tr>
-        <tr><td><code>pristine_get_vault</code></td></tr>
-        <tr><td><code>pristine_list_offers</code></td></tr>
-        <tr><td><code>pristine_list_loans</code></td></tr>
-        <tr><td><code>pristine_get_loan</code></td></tr>
-        <tr><td><code>pristine_get_claim</code></td></tr>
-        <tr><td><code>pristine_get_fees</code></td></tr>
-        <tr><td><code>pristine_propose_offer</code></td></tr>
-        <tr><td><code>pristine_accept_offer</code></td></tr>
-        <tr><td><code>pristine_repay_direct</code></td></tr>
-        <tr><td><code>pristine_transfer_claim</code></td></tr>
-        <tr><td><code>pristine_surrender</code></td></tr>
-      </tbody>
-    </table>
-    <p class="note">Server and run instructions live in the repo under <code>mcp/</code>.</p>
+  <section id="agents">
+    <h2 data-i18n="docs.agents.h">Agents</h2>
+    <p class="muted" data-i18n-html="docs.agents.p">The MCP server is hosted — connect an agent to <code>https://api.pristine.cash/mcp</code> with the same read key. Nothing to install, nothing to run:</p>
+<pre>{
+  "mcpServers": {
+    "pristine-cash": {
+      "url": "https://api.pristine.cash/mcp",
+      "headers": {
+        "x-api-key": "pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea"
+      }
+    }
+  }
+}</pre>
+    <p class="note" data-i18n-html="docs.agents.note">Source is in the repo under <code>mcp/</code> — read it, or run your own.</p>
+  </section>
+
+  <section id="transactions">
+    <h2 data-i18n="docs.tx.h">Transactions</h2>
+    <p class="muted" data-i18n="docs.tx.p">The API builds unsigned transactions. Your wallet signs and broadcasts them. The API never holds keys and can never move funds.</p>
+  </section>
+
+  <section id="links">
+    <h2 data-i18n="docs.links.h">Links</h2>
+    <p class="muted">
+      <a href="https://github.com/jamesthompson1111/native-eth-collateral/blob/main/api/openapi.yaml" data-i18n="docs.links.openapi">OpenAPI spec</a> ·
+      <a href="https://github.com/jamesthompson1111/native-eth-collateral" data-i18n="foot.code">Code</a> ·
+      <a href="terms.html" data-i18n="foot.terms">Terms</a>
+    </p>
   </section>
 
 </main>
 
 <footer>
   <div class="wrap footer-inner">
-    <span>Pristine Cash — Sepolia testnet.</span>
-    <a href="index.html">Home</a>
+    <span data-i18n="foot.left.cash">Pristine Cash — Sepolia testnet.</span>
+    <a href="index.html" data-i18n="nav.home">Home</a>
   </div>
 </footer>
 

@@ -1,6 +1,10 @@
-// ABI fragments copied from the compiled Foundry artifacts in
-// ../../out/ (PristineFactory, PristineVault, ERC20, StakingManager).
-// Only the functions/events the API uses are included.
+// ABI fragments generated from the compiled Foundry artifacts in
+// ../../out/ (PristineFactory, PristineVault, StakingManager) for the
+// CURRENT Sepolia deployment — the origination-netting generation
+// (factory 0xfd2C29eB1B9306Ebabb40dfF206b639C3802c6AE; see REALITY.md). Only the functions/events
+// the API uses are included.
+// Regenerate from the artifacts after any contract change; do not
+// hand-edit entries.
 
 export const FACTORY_ABI = [
   {
@@ -73,39 +77,44 @@ export const FACTORY_ABI = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "createVault",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "expectedExitDuration",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "vaultAddr",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
   }
 ];
 
 export const VAULT_ABI = [
   {
     "type": "function",
-    "name": "MAX_ENFORCEMENT_BPS",
+    "name": "deposit",
     "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
+    "outputs": [],
+    "stateMutability": "payable"
   },
   {
     "type": "function",
     "name": "MAX_ORIGINATION_BPS",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "MAX_REPAYMENT_BPS",
     "inputs": [],
     "outputs": [
       {
@@ -141,38 +150,6 @@ export const VAULT_ABI = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "MAX_TRANSFER_FEE_BPS",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "acceptOffer",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -259,19 +236,6 @@ export const VAULT_ABI = [
   },
   {
     "type": "function",
-    "name": "enforcementFeeBps",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "epoch",
     "inputs": [],
     "outputs": [
@@ -295,6 +259,81 @@ export const VAULT_ABI = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fundOffer",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "fundOfferWithPermits",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "funder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "funderPermit",
+        "type": "tuple",
+        "internalType": "struct PristineVault.PermitArgs",
+        "components": [
+          {
+            "name": "value",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "v",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "r",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "s",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -406,13 +445,18 @@ export const VAULT_ABI = [
         "name": "fundedAt",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "unlockTime",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "lockoutDuration",
+    "name": "loansFullyRepaid",
     "inputs": [],
     "outputs": [
       {
@@ -425,7 +469,20 @@ export const VAULT_ABI = [
   },
   {
     "type": "function",
-    "name": "lockoutEnd",
+    "name": "loansShorted",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "loansTaken",
     "inputs": [],
     "outputs": [
       {
@@ -448,11 +505,6 @@ export const VAULT_ABI = [
     ],
     "outputs": [
       {
-        "name": "lender",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "token",
         "type": "address",
         "internalType": "address"
@@ -464,6 +516,11 @@ export const VAULT_ABI = [
       },
       {
         "name": "rateBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lockoutYears",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -519,6 +576,63 @@ export const VAULT_ABI = [
   },
   {
     "type": "function",
+    "name": "payeeOf",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pendingCall",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "active",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "full",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "surrenderedBy",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "maxEthTotal",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "proposeOffer",
     "inputs": [
       {
@@ -533,6 +647,11 @@ export const VAULT_ABI = [
       },
       {
         "name": "rateBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lockoutYears",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -568,19 +687,6 @@ export const VAULT_ABI = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "repaymentFeeBps",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -648,10 +754,23 @@ export const VAULT_ABI = [
   },
   {
     "type": "function",
+    "name": "servicingLedger",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "servicingOwedOf",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -725,7 +844,46 @@ export const VAULT_ABI = [
   },
   {
     "type": "function",
-    "name": "transferFeeBps",
+    "name": "totalCollateralEth",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalRepaid",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalServicingOwed",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalShortfall",
     "inputs": [],
     "outputs": [
       {
@@ -799,7 +957,7 @@ export const VAULT_EVENTS_ABI = [
         "internalType": "uint256"
       },
       {
-        "name": "lender",
+        "name": "borrower",
         "type": "address",
         "indexed": true,
         "internalType": "address"
@@ -823,6 +981,12 @@ export const VAULT_EVENTS_ABI = [
         "internalType": "uint256"
       },
       {
+        "name": "lockoutYears",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
         "name": "expiry",
         "type": "uint256",
         "indexed": false,
@@ -830,6 +994,22 @@ export const VAULT_EVENTS_ABI = [
       }
     ],
     "anonymous": false
+  }
+];
+
+export const STAKING_MANAGER_ABI = [
+  {
+    "type": "function",
+    "name": "totalLockedPrincipal",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "total",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   }
 ];
 
@@ -912,22 +1092,6 @@ export const ERC20_ABI = [
         "name": "",
         "type": "string",
         "internalType": "string"
-      }
-    ],
-    "stateMutability": "view"
-  }
-];
-
-export const STAKING_MANAGER_ABI = [
-  {
-    "type": "function",
-    "name": "totalLockedPrincipal",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "total",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"

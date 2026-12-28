@@ -1,18 +1,32 @@
 # Pristine v1 — what is real, what is not
 
-**Status: built, tested (55/55 offline Foundry tests passing — unit, claims,
-agent-wallet, wSOL-cap, fuzz and invariant suites — plus 8/8 mainnet fork
+**Status: built, tested (123/123 offline Foundry tests passing — the 89
+pre-existing unit, claims,
+agent-wallet, wSOL-cap, fuzz, invariant and SSV suites — plus 8/8 mainnet fork
 tests against the canonical Uniswap contracts; see VERIFICATION.md),
-deploy-ready. **DEPLOYED TO SEPOLIA on 2026-12-27** (see the deployment record
-below): factory, mock swap adapter, three test tokens and the demo vault are
-live on chain 11155111, a complete loan flow (offer → acceptance → claim
-NFT) was executed against the live deployment as a smoke test, and the FULL
-lifecycle — transfer haircut, repayment, post-lockout surrender waterfall,
-partial surrender, and terminal shortfall — was executed live on a dedicated
-short-lockout test vault (see the lifecycle section below). No mainnet
-anything exists. No real funds are involved anywhere.**
+deploy-ready. **DEPLOYED TO SEPOLIA on 2026-12-27, and REDEPLOYED on
+2026-12-27 (Phase 3) with the panel-fixed generation** — the current
+deployment record is the Phase 3 record below; the original Dec-27 record
+and its lifecycle section are kept, marked superseded. On the Phase 3
+deployment, factory, mock swap adapter, three test tokens and the demo
+vault are live on chain 11155111, and a live smoke test exercised
+borrower-posted offer → funding → claim NFT, a whole-amount claim
+transfer, and a senior-first surrender waterfall on a short-lockout
+(0-year per-loan term) test vault. The Phase 3 deployment was made
+TWICE on Dec 27, 2026: the first Phase 3 deployment (factory
+`0x2C95eE3aae91C188ac06FD286af226Ad1801b820`) carried the panel-fixed
+generation but was superseded the same day by an owner design
+correction to the servicing basis (see the correction note in the fee
+stack section), and the deployment was re-run with the corrected code
+(factory `0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b` — the CURRENT
+deployment). Both records are kept below. The first deployment additionally
+executed the FULL lifecycle — transfer haircut, repayment, post-lockout
+surrender waterfall, partial surrender, and terminal shortfall — live on
+its dedicated short-lockout test vault (see the lifecycle section below),
+against that generation's code. No mainnet anything exists. No real
+funds are involved anywhere.**
 
-## Sepolia deployment record (2026-12-27)
+## Sepolia deployment record (2026-12-27) — SUPERSEDED by the Phase 3 redeploy below
 
 Deployer: `0x72507af23bD98759824903A3EBb4AdE7877DA0eb` (fresh testnet-only key,
 held outside this repo). Funded with 0.655 Sepolia ETH; **0.651226225400548430
@@ -184,6 +198,299 @@ exercised live anywhere: staking flows and the pending-call path (they need
 staked collateral), `repayCollateral`, and renewal — the offline suites cover
 them; live Sepolia runs have not.
 
+## Phase 3 redeploy — panel-fixed generation (2026-12-27) — SUPERSEDED same day by the servicing-correction redeploy below
+
+The Phase 2 panel fixes required a VaultDeployer re-split before the
+factory creation path could be used at all (VaultDeployer was 25,975 B,
+1,399 B over EIP-170): PristineVault's creation code (25,343 B) is now
+held in two pure data contracts (`VaultInitCodeA` / `VaultInitCodeB`)
+deployed from VaultDeployer's constructor; `deployVault` concatenates
+the chunks, appends the ABI-encoded constructor arguments, and CREATEs
+the vault (byte-identity with a directly deployed PristineVault was
+verified in a throwaway test). Sizes after the split: VaultDeployer
+**1,412 B**, VaultInitCodeA **14,982 B**, VaultInitCodeB **15,275 B**,
+PristineVault **23,956 B**, PristineFactory **2,147 B** runtime /
+33,549→39,455 B init — all inside their limits. Offline suite: **119/119
+passing**. The SSV manager remains UNWIRED (escrow StakingManager
+wiring, exactly as before).
+
+Deployer: `0x72507af23bD98759824903A3EBb4AdE7877DA0eb`; balance before
+**0.070510498191171843 ETH**, after deployment **0.070499076243414259
+ETH** (deployment cost ≈0.0000114 ETH at this Sepolia's nominal gas
+prices). All 15 script transactions landed in blocks
+**12425844–12425845** with status 0x1, using the unchanged
+`script/Deploy.s.sol` (same configuration as the first deployment:
+feeRecipient = deployer, swapAdapter = mock, demo borrower = deployer,
+adapter stocked with 100M tUSDC / 100K tWBTC / 10M tWSOL).
+
+| Contract | Address | Deploy tx | Gas used |
+|---|---|---|---|
+| tUSDC (TestToken) | `0x28C5C52B020D144dBF4220c3dC98C116CB7728d0` | `0x02a7ac1c8f7724c090a22ab0efd6f161579857dc8650b7b7affd509a83f17654` | 3,121,998 |
+| tWBTC (TestToken) | `0x5F031633DD35B9F60e54b555F638AFE1A92aa9e5` | `0x9bbb12768e13e36f4e95889e2ae0491938deee842aa892a5c19293c32d6f1e40` | 3,121,998 |
+| tWSOL (TestToken) | `0xC9eBa814F4A9AcD92DE8FD91661A246f23Ed069A` | `0xc6af5a3d2760e2aaf029d08f6f68f92001b3fcee62bf80e019af5012e29a5b91` | 3,121,998 |
+| MockSwapAdapter | `0x6F1B975545fF968Bd6bCBB338F9062A8948Ea709` | `0x1b458b58638fd0dfda594d3445594fedefb14d783c291e22e560cfb1c2d2c0f4` | 3,797,224 |
+| PristineFactory | `0x2C95eE3aae91C188ac06FD286af226Ad1801b820` | `0x07d48960ff176df7e2c24eab51dec6be18764610b36903c4b23e3d51b922efe5` | 60,532,051 |
+| DemoVault (via factory) | `0x5eCcD451127702b4E4a2C1cac09e147594607774` | `0xd64aa931a9b064a4c59bf04fff07188cfca06a00d7d43c3dcc6192194a6ef266` (createVault call) | 38,978,651 |
+
+VaultDeployer (inside the factory): `0xC5b0E6d4eaa136cE5890BD65f3B9edFCb068783c`;
+init-code holders A `0x0965D4DEB4C901FeA40ca69591b7865605161A0f`, B
+`0xb998133e97FB59126805F84D492073277d11AaAb`. Read-back verified: code
+at all addresses (demo vault runtime exactly 23,956 B); factory
+`feeRecipient` = `swapAdapter` owner = deployer wiring as configured;
+`vaultCount` = 1, `vaults(0)` = demo vault; demo `borrower` = deployer.
+
+**Live smoke (this deployment).** Actors (fresh testnet-only wallets,
+funded 0.002 ETH each from the deployer): lender A
+`0x0A294c2A4ea22A25E158a919f9E388F0e8c4DCB3`, junior lender B
+`0xed9813876BFa595cDAB6A538B0D1400A95A512Ff`, holder C
+`0x6b7E06799B59787478769bC0adeA7d56286DaE9D`. Amounts are smaller than
+the first deployment's run — the deployer's balance was 0.0705 ETH,
+not 0.655 ETH (see the balance note in the corrected record below).
+1. **Offer → fund → claim NFT (demo vault).** Borrower (deployer)
+   posted 100 tUSDC @ 500 bps, 5-year lockout; A funded it
+   (`0x65d1baa9a3471f66a02ca9746d526b945823fd23aea5ff7c9559ef13eeccae86`).
+   Read-back: `loanCount` = 1, `ownerOf(1)` = A, `debtOf(0)` =
+   100,000,000 units, borrower received the full principal (origination
+   fee paid from the borrower's own funds; the deployer is also the fee
+   recipient, so its net token delta was +100 tUSDC).
+2. **Whole-amount claim transfer.** A safe-transferred claim tokenId 1
+   to C (`0xe8e0b0f8f45742e271e163d2cefc6fc98ae50d5ac19ebf6c9ce86986c24ec8cb`):
+   principal unchanged (100,000,000), priority unchanged (1),
+   `loanCount` unchanged (1 — nothing minted), C's NFT balance 1 / A's
+   0; `debtOf` moved only by interest accrual (100,000,000 →
+   100,000,002 units). Nothing was shaved.
+3. **Short-lockout test vault.** In the current generation the lockout
+   is a per-loan term in YEARS, so the shortest test vault uses
+   0-year-lockout offers (unlock = funding block; the Dec-27 900-second
+   vault-wide parameter no longer exists). Test vault
+   `0x06E20E117A684D4aa69621d6eFf069716DD4a7c3` (createVault
+   `0xbfe02ef33329238faddc412292e5004478a3a15f379c88520f96126ac04ddecb`;
+   factory `vaultCount` = 2). Borrower deposited 0.04 ETH collateral
+   (`0xc39982fbfbe287b6c941f0466eac7518a64223d7523c02844ec8e5e3263a0f2a`);
+   senior loan 0: A, 30 tUSDC @ 2000 bps, priority 1 (fund
+   `0xda38549d8fcdf88c0c6dd7a5a7f137a4357d949d279f6a98af2fed2a9ce39896`);
+   junior loan 1: B, 20 tUSDC @ 2500 bps, priority 2 (fund
+   `0x2b0190b181f4243304056eafaac5c7c638d03a1d810530fd5326403249c430c6`).
+   With the junior's 0-year lockout already out (block timestamp ≥ its
+   unlock time), B surrendered in full
+   (`0x184dca27fe3b0466d1f598567d2c07e317511d6a9569052bcc5b8e8c061a518d`):
+   the receipt's `ClaimPaid` order pays the SENIOR claim first, in
+   full (30,000,014 units to A), then the junior (20,000,006 units to
+   B); both loans `Repaid`, principal 0; the surrendered tokenId 2 was
+   burned (`ownerOf` reverts) and the senior's tokenId 1 stayed with A.
+   Deployer balance after the whole run: 0.018498929834286649 ETH.
+
+## Phase 3 redeploy — servicing-basis correction generation (2026-12-27) — SUPERSEDED same day by the SSV-wired redeploy below
+
+Hours after the deployment above, the owner corrected the servicing
+design (see the fee-stack servicing bullet): the per-loan funding-time
+basis was deleted and servicing re-based on the vault's total
+collateral. The code was changed, the offline suite re-run (**123/123
+passing** — the 119 above plus four new tests in
+`test/PristineServicingBasis.t.sol` covering accrual-starts-at-funding,
+accrual-stops-at-last-close, no stacking across concurrent loans, and
+basis tracking across a mid-loan deposit and a permitted partial
+withdrawal; the superseded basis assertions in the older suites were
+updated to the corrected semantics), the VaultInitCode chunks were
+regenerated for the new creation code (25,342 B; vault runtime
+**23,951 B**), byte-identity of factory-created vaults was re-verified,
+and **the deployment was re-run with the corrected code**. THIS is the
+current Sepolia deployment. Configuration identical (unchanged
+`script/Deploy.s.sol`); SSV manager still unwired.
+
+Deployer balance before: **0.018498929834286649 ETH**; after
+deployment: **0.018476082155059309 ETH**. All 15 script transactions
+landed in block **12425955** with status 0x1.
+
+| Contract | Address | Deploy tx | Gas used |
+|---|---|---|---|
+| tUSDC (TestToken) | `0x6d341774316a57b20045Db70bCF21e8d93A0DB6D` | `0x21627b615cb4c78f755fa76dfe0c2dd36c2d509f9b14562b465c5ea4fb4e90ee` | 3,121,998 |
+| tWBTC (TestToken) | `0x63aaD3eAb859Fb74f1081d7f016eBCE10A71ca65` | `0x9266f57b3dd0491187b16be74eda782905a65fec980b0a1a234494bbbad100e5` | 3,121,998 |
+| tWSOL (TestToken) | `0x8CF4a72E63dFA830DF42Cee1AC7E641aCDfA12a8` | `0xbfacd885c43029523f839acf083fe241e53b20b05072cf2bf737311b8788fe5f` | 3,121,998 |
+| MockSwapAdapter | `0x3E9754db9d5FdfD9acD4EEF993CC5f7B727953b7` | `0xd88eb668f100e2055a826f0595ed68be5ea30d879d18491de075a9d15877d651` | 3,797,224 |
+| PristineFactory | `0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b` | `0x78e6b8f0851a4f44a565d0266a9da131ce1de6159a25666628bf8198fe428787` | 60,474,786 |
+| DemoVault (via factory) | `0x7FEE604Ce2DB629CF8bB5F2CF8E9d0f959aa8eF9` | `0xaa90b1613059cb4599a773dc9a618728bb257a30d272a07c104d05885a513153` (createVault call) | 39,081,047 |
+
+VaultDeployer (inside the factory): `0x17Ed00915b5a11AFfdAa3DD514f888576A0d0b2F`;
+init-code holders A `0x4B60cA1CE41AaA0e36DC4489B744e229E0330fBD`, B
+`0x64E699dda7ae8B67d20ebDFF675a0566C3c3669e`. Read-back verified:
+demo vault runtime exactly **23,951 B** (the corrected generation);
+factory `feeRecipient` = deployer, `swapAdapter` = the mock above,
+`vaultCount` = 1 → 2 after the smoke's test vault; demo `borrower` =
+deployer; the corrected vault-level servicing views are live on-chain
+(`totalCollateralEth()`, `servicingLedger()`, `totalServicingOwed()` —
+the test vault read back `totalCollateralEth` = 0.012 ETH with a
+non-zero accrued `servicingLedger` of 13,698,631 wei mid-smoke).
+
+**Live smoke (current deployment).** Actors (fresh testnet-only
+wallets, funded 0.0015 ETH each): lender A
+`0x9DD1412Da04A85226Bdb087CA84483d2BfBc62dA`, junior lender B
+`0xfd36B7b04c0aF462d0dB8a1a343c3868e1b018dA`, holder C
+`0xAf493c5CC18FDd4Bbbcc5CdB596af6f3F76d6DDb`. Amounts are smaller
+again — the deployer held only 0.0185 ETH going in (the rest of its
+Sepolia ETH sits as collateral/adapter ETH in the earlier runs).
+1. **Offer → fund → claim NFT (demo vault).** Borrower posted
+   50 tUSDC @ 500 bps, 5-year lockout; A funded it
+   (`0xddbd91587a475115014b4bdee58cdc9e76ed78c992902456a89bd5732f2b620e`).
+   Read-back: `loanCount` = 1, `ownerOf(1)` = A, `debtOf(0)` =
+   50,000,000 units.
+2. **Whole-amount claim transfer.** A → C
+   (`0x767ff98bca3c86500a23c8d2898dc70242ddea4ba025c08d39090a7c8b6dd354`):
+   principal 50,000,000 and priority 1 unchanged, `loanCount` still 1,
+   `debtOf` moved only by a 1-unit interest tick — nothing shaved,
+   nothing minted.
+3. **Short-lockout (0-year) test vault.** Test vault
+   `0x4f5381e834C134517fBF007e7126cD9aB31e2735` (createVault
+   `0xa1d0c4e1f878cfbf24fc83da7483a8f37ee6b2d47a5930e3513c468b0e64229b`).
+   Collateral deposit 0.012 ETH
+   (`0x3e70370d6a0f256cfd7487e35d2a9e1d89416fa6e13f28a1fdb5c6c8cd21b5b6`);
+   senior loan 0: A, 10 tUSDC @ 2000 bps, priority 1 (fund
+   `0x0eccd1566c08e4df2308ba1474b8a7f47cea8ec4e0dea0b684bbd9ff81319520`);
+   junior loan 1: B, 7 tUSDC @ 2500 bps, priority 2 (fund
+   `0x3221063153fe7f0fccd4161200223ccf622a08cf53b380559f6ec3fc88bca2f8`).
+   Junior unlock time = its funding block (0-year term), waited out by
+   the next block. B surrendered in full
+   (`0xcd3fed328ff4ccf7c67b8f6f61f26e093cd4cb5c8769718f48899771d0008942`,
+   block 12425980): `ClaimPaid` order pays the senior first in full
+   (10,000,004 units to A), then the junior (7,000,002 units to B);
+   both loans `Repaid` with principal 0; tokenId 2 burned; senior's
+   tokenId 1 kept by A; vault liquid ETH after = 0.003474496991 ETH.
+   Deployer balance after the whole run: 0.001967572416709747 ETH.
+
+## SSV-wired redeploy (2026-12-27) — CURRENT
+
+The owner approved the swap ("Wire it in," Dec 27, 2026): factory-made
+vaults are now born bound to `SsvStakingManager` clones. The escrow
+`StakingManager` is no longer wired into any factory vault.
+
+**The wiring change (and nothing else — the enforcement structure is
+untouched):**
+
+- `PristineVault` binds the `IStakingManager` seam type (it previously
+  named the concrete escrow `StakingManager`). No vault logic changed;
+  the vault already treated `NoValidatorProvisioned` as
+  stake-on-availability, so tranches on an unprovisioned vault stay
+  liquid instead of reverting.
+- `VaultDeployer` takes a top-level `SsvManagerConfig`
+  (ssvNetwork, ssvViews, depositContract, withdrawalPrecompile,
+  operatorIds, runwayBlocks) plus the manager implementation address,
+  and initializes a fresh EIP-1167 `SsvStakingManager` clone for every
+  vault (the clone's owner is the factory, matching the escrow path's
+  ownership shape).
+- `PristineFactory` constructor is now
+  `(feeRecipient, swapAdapter, managerImplementation, ssvConfig)` —
+  the implementation is passed in, not embedded, because embedding it
+  pushed the factory's initcode past the EIP-3860 limit.
+  `createVault(borrower, expectedExitDuration)`: the escrow-era
+  `stakeRewardBps` parameter is gone (it has no SSV analogue);
+  `expectedExitDuration` is the SSV manager's planning estimate and
+  gates nothing.
+- `VaultInitCode` was regenerated: the vault's creation code is 25,342 B
+  and byte-identical to the previous generation except the CBOR
+  metadata hash. Sizes: PristineVault runtime **23,951 B**,
+  VaultDeployer runtime 2,716 B / initcode 33,936 B, PristineFactory
+  runtime 2,135 B / initcode 37,051 B, SsvStakingManager runtime
+  17,021 B — all inside EIP-170/EIP-3860.
+- The escrow `StakingManager` remains in the codebase as an
+  ABI-compatible implementation of the seam. Exactly two escrow-mechanics
+  tests (reward accrual/reserve draw; two-vault fee routing) and the
+  invariant suite construct it directly, with the reason recorded in
+  the test files; every other suite runs on factory-made SSV vaults.
+
+**Tests: 127 passed, 0 failed, 8 skipped (135 total, 12 suites)** — the
+123-test baseline plus 4 new wiring tests in `test/SsvWiring.t.sol`:
+a factory vault holds an SSV clone (bytecode, config, ownership all
+asserted) and never the escrow manager; clones are per-vault; a
+no-slot deposit stays liquid and the loan flow works; and a full
+deposit → SSV stake → fund ×2 → whole-claim transfer → junior
+surrender pending against the staked position → exit arrival → senior
+paid in full first, end to end against the mocked SSV leg.
+
+**Deployment method note (read before trusting Sepolia RPC receipts):**
+two `forge script --broadcast` runs through `sepolia.drpc.org` failed —
+that endpoint returned fabricated receipts that day (a plain transfer
+reported at 12,000 gas, block cumulative gas above the block gas limit)
+and every creation burned its full gas limit; nothing deployed in those
+runs (≈0.0002 ETH burned). The generation was instead deployed
+step-by-step with `cast send` over `ethereum-sepolia-rpc.publicnode.com`,
+mirroring `script/Deploy.s.sol` exactly, every receipt status asserted,
+and the result verified by reading contract state back on both
+endpoints. Deployer `0x72507af23bD98759824903A3EBb4AdE7877DA0eb`:
+balance before 0.00196757 ETH, after ≈0.00195019 ETH (the deployment
+itself cost on the order of 0.00002 ETH at this Sepolia's nominal gas
+prices; balance deltas are the only reliable figures that day).
+Machine record: `~/workspace/pristine/hidden_files/ssv-wired-deployment.json`.
+
+**Addresses (Sepolia, deployed blocks 12426707–12426776):**
+
+- Factory: `0x99b2f60e315A1794011D4BDA4d568b3E0919f608`
+- VaultDeployer: `0xE518bf341E0B0841558324D7BD9365797420D2EC`
+- DemoVault: `0x2806581F86F9A82D8eda44D7DeF07032a3BcC201` (borrower =
+  deployer; its staking manager is the SSV clone
+  `0x3Fc224A93F1677f6fE9a98159c711E851439881C` — 45-byte EIP-1167
+  runtime, `ssvNetwork()` = the mock below, `owner()` = the factory,
+  operator IDs [1, 2, 3, 4], verified by direct reads)
+- SsvStakingManager implementation: `0x9716b90B4f3F4Af70548E9811180DF9FAA8f2B63`
+- MockSSVNetwork (network + views): `0x820fB6bBDEa026119ADb791C635Bd0a12d2576bD`
+  (network fee 3,530,000,000 wei/block; operator fee 1,770,000,000
+  wei/block for operators 1–4 — the Dec 27 research figures)
+- MockBeaconDeposit: `0xeb5168f0e9293984313a2DEFD816fbDa5f2E2795`
+- MockWithdrawalPrecompile: `0x61C05A468ece2C561F8daf885Dc5E646b90bA002`
+- MockSwapAdapter: `0x4529715082dee29632796ACFeEB7F263Da2f148C`
+- tUSDC: `0x4Cfd6E28a609Bc72502Aa723bE37c60a743ab074` · tWBTC:
+  `0x2962daBC99369C2471e673fa59b7ca84858CD7dC` · tWSOL:
+  `0x60653949a4a8Dd2678B3b0FDA9a8Ecdad84Fa1aF`
+
+**What the Sepolia SSV leg actually talks to — plainly:** there is NO
+official SSV Network deployment on Sepolia (SSV's testnet is Hoodi), so
+this generation's SSV leg talks to the repo's own labeled mocks
+deployed on Sepolia in the same run (MockSSVNetwork as both network and
+views, MockBeaconDeposit, MockWithdrawalPrecompile) — exactly the
+pattern the swap adapter already used. The manager's
+contract-to-contract calls are real on-chain calls with the production
+selectors and snapshot discipline; the SSV/beacon semantics behind them
+are the mocks'. No DKG slots are provisioned on the live generation, so
+deposits currently stay liquid (stake-on-availability) until an
+operator provisions slots. Pointing the same wiring at real SSV
+contracts is a configuration change (Hoodi today; mainnet at launch),
+not a code change.
+
+**On-chain smokes (all passed; machine record
+`~/workspace/pristine/hidden_files/ssv-wired-smokes.json`):**
+
+1. **Fund → claim NFT** on the DemoVault: lender A funded the deployer's
+   10,000 tUSDC offer (fund tx
+   `0xf0c2d37825baa52ce749d31ab6a6612588d3ea4638f54084f6bde3592f95e0d5`);
+   claim NFT 1 issued to A, principal 10,000e6, priority 1.
+2. **Whole-claim transfer** A → holder C (tx
+   `0xa225e4296ad66daffd57534d0968211f4f793f255a82baa2e82d69f393cf7c1c`):
+   holder of record = C, principal and priority unchanged.
+3. **Senior-first surrender** on a second factory vault
+   `0x965b1d082027d71c2aa2d511b9237f09d028b097` (borrower = lender A;
+   SSV clone `0xeDa2f16b817aCA9184AfBFdEE306f88dA7Df435b`), collateral
+   sized to cover the senior fully and the junior partly: the junior
+   (deployer) surrendered (tx
+   `0xbd7ede047904dc7c39dcce59a821a0091141c89701fcab30c6f14ef013bf2e66`)
+   and the senior (lender B) was paid **20,000,000 tUSDC-wei in full
+   first** (loan Repaid); the junior recovered 5,124,626 of 10,000,000
+   with a 4,875,374 shortfall recorded (ResolvedUnrecovered) — the
+   amounts tie exactly between balance deltas and the vault's own
+   shortfall field.
+
+**API / site:** the hosted Cash API's `FACTORY_ADDRESS` now points at
+the new factory (env + `api/src/chain.js` default + `DEPLOY_BLOCK`
+12426773) and the service was restarted (401 without the read key
+verified live; the 200-with-key readback is the one check still owed).
+`api/.env.example`, `web/index.html` (testnet table) and
+`web/docs.html` (example) carry the new addresses in the repo; the
+live-site redeploy is still pending (the raw file-upload deploy path
+would not rebuild the site's edge middleware, so it goes through the
+normal deploy route with the push bundle).
+
+The previous generation (factory
+`0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b`) remains on-chain,
+untouched, and is historical.
+
 ## What is real (implemented in Solidity, exercised by tests)
 
 - **PristineVault** — the full product rule set from README.md/PROTOCOL.md:
@@ -218,13 +525,48 @@ them; live Sepolia runs have not.
   the waterfall pays seniors in full regardless of their own unlock times.)
   The amount rides in the transfer's data field (empty/`0` = the full claim;
   a second word bounds the ETH the waterfall may spend). Surrender is
-  redemption/extinguishment, NOT a holder-to-holder transfer, so the transfer
-  haircut does NOT apply to it. The surrendered token is burned when its claim
+  redemption/extinguishment, NOT a holder-to-holder transfer. The
+  surrendered token is burned when its claim
   is extinguished, returned to the surrendering holder when a balance remains,
   and held in escrow by the vault while a surrender pends against staking
   exits (cancelling the pending call returns it). A senior claim settled by
   someone else's surrender keeps its token; its claim settles to zero on the
   record.
+- **Zero-recovery gate (owner-directed, Dec 27, 2026).** A surrender — full
+  or partial — executes only if the surrendering holder would recover
+  **more than zero** from the waterfall. If the collateral covers only the
+  seniors (or less), so the caller would get nothing, the vault REFUSES
+  receipt with the custom error `SurrenderRecoversNothing`: the claim NFT
+  stays with the holder, no collateral is sold, no senior is force-paid, no
+  other position is touched, and no shortfall is recorded. Any recovery
+  above zero, however partial, remains callable and settles exactly as
+  before (shortfall recording included). There is deliberately **no
+  full-payment gate** — the owner considered and declined one ("as long as
+  they can recover something they should be able to call"). The projection
+  (`_callerRecoveryTokens`) is a single budget of min(available collateral,
+  the caller's maxEthTotal) decremented by each senior step's exact-output
+  quote, converted to the caller's token units through the exact-input
+  quote. On the
+  pending-staking path the gate runs **before escrow**, against liquid ETH
+  plus all staking principal (Active + Exiting positions return their
+  principal in full; rewards only add) — if even that bound cannot get past
+  the seniors, the surrender is refused outright and the token is never
+  escrowed. If it pends and recovery has fallen to zero by completion time,
+  `executePendingCall` re-applies the gate and CLEARS the call, returning
+  the escrowed token to the holder (panel fix #9a — it no longer stays
+  active hostage to a holder cancellation). And since the Phase 2 panel
+  fixes, the projection is only a pre-check: the binding gate is a
+  postcondition on the caller's ACTUAL token receipt, measured across
+  settlement — a surrender whose caller receives zero reverts in full
+  (panel fix #6; see the panel-response record below).
+  Implemented in the repo Dec 27, 2026 (67/67 offline Foundry tests + 8/8
+  mainnet fork tests passing, incl. four new gate tests), and REDEPLOYED
+  to Sepolia in the Phase 3 redeploy (see the deployment records above)
+  — the current live testnet vaults run the gate, the Phase 2 panel
+  fixes, and the Dec 27 servicing-basis correction. The Halmos
+  property P3 was updated to the new rule (a zero-collateral junior call is
+  now refused, not written down); the layer-2 proof re-run remains pending,
+  as it was after the Dec 27 fee build.
 - **ERC-721 claims** — every funded loan mints a claim NFT (the vault itself
   is the registry; tokenId = loanId + 1) to the lender, carrying the claim's
   terms (vault, currency, principal, rate, priority rank, funding time) in
@@ -232,21 +574,15 @@ them; live Sepolia runs have not.
   repayments and waterfall recoveries — pay the claim's CURRENT HOLDER**, and
   only the current holder may surrender a claim for enforcement. Priority is
   bound to the claim,
-  never to a wallet. **Transferring a claim haircuts it**: the claim's
-  outstanding balance shrinks by the transfer fee (default 0.5%) inside the
-  transfer itself — every transfer path passes through the token contract's
-  single transfer hook, so there is no way around it and no cash, allowance
-  or second step is needed — and the shaved slice is minted to the fee
-  recipient as its own claim at the SAME priority rank, collectable through
-  the normal repayment/waterfall paths. The haircut shaves principal +
-  interest only: the source claim's accrued servicing ledger stays whole
-  with the source claim, and the slice accrues its own servicing on its
-  pro-rata share of the claim's ETH basis. Total claims against the vault are
-  unchanged by a transfer; the borrower's obligation does not drop. Repeated
-  transfers compound the haircut — a deliberate transfer tax; claims are
-  sticky. (An earlier design charged the transfer fee as a currency pull from
-  the transferee, and before that as ETH attached to the transfer; both were
-  superseded by the owner's final mechanism — the claim itself pays.)
+  never to a wallet. **Transferring a claim moves it whole** (owner-directed,
+  Dec 27, 2026): no fee is taken inside a transfer, the claim's outstanding
+  balance and priority rank arrive unchanged, and no new claim is minted —
+  every transfer path passes through the token contract's single transfer
+  hook, which now only guards the surrender gate. Total claims against the
+  vault are unchanged by a transfer; the borrower's obligation does not
+  drop. (Superseded mechanism: an earlier design haircut every transfer by
+  0.5% into a fee claim for the protocol at the same rank; the owner cut it
+  on Dec 27, 2026 — see the fee-stack bullet and judgment call 12.)
 - **Agent-controlled wallets are first-class users.** There are no EOA
   assumptions anywhere: no `tx.origin` checks, no logic that breaks when
   `msg.sender` is a contract, and **no signatures anywhere in the core
@@ -259,7 +595,7 @@ them; live Sepolia runs have not.
   permits (EOA/agent-EOA signers; contract-wallet signers use standing
   allowances, which every agent framework already handles, or batch
   approve+call in one UserOperation). A complete event stream (offers,
-  funding, claims minted/transferred with haircut, per-claim waterfall
+  funding, claims minted/transferred, per-claim waterfall
   payments, repayments, servicing collection, staking moves) lets an agent
   reconstruct full protocol state from logs alone. Verified by tests: a mock
   contract wallet acts as lender (funds, holds, transfers a claim) and as
@@ -268,10 +604,11 @@ them; live Sepolia runs have not.
   vault position itself is NOT tokenized in v1 — vaults stay account-based;
   a vault-position NFT is a documented next step, not a silent omission.
 - **Contract sizing** — the vault is feature-dense; creation is split so every
-  contract fits EIP-170 with margin: the factory (2,158 B runtime) deploys a
-  VaultDeployer (23,503 B — 1,073 B under the limit) which creates vaults
-  (21,493 B) and per-vault staking managers as EIP-1167 clones of one shared
-  implementation (identical code, per-vault storage). (The Dec 26 changes —
+  contract fits EIP-170 with margin: the factory (2,147 B runtime) deploys a
+  VaultDeployer (1,412 B runtime after the Phase 3 re-split — see the
+  Phase 3 record) which creates vaults (23,951 B) and per-vault staking
+  managers as EIP-1167 clones of one shared implementation (identical
+  code, per-vault storage). (The Dec 26 changes —
   clean stack, ETH servicing, auto-stake, per-loan lockout, reputation
   counters — initially pushed the VaultDeployer ~838 B OVER the limit; the
   vault's revert strings were converted to custom errors, which brought
@@ -295,8 +632,10 @@ them; live Sepolia runs have not.
   funding, the claim's unlock time = funding time + lockout years × 365
   days; 0 years is a legitimate term, 100 years is the sanity cap (posting
   above it reverts), and there is no protocol minimum. The deployed Sepolia
-  vaults predate all of this (vault-wide 5-year demo lockout / 900-second
-  test vault, lender-proposed offers) and keep their creation-time code.
+  vaults of the SUPERSEDED first deployment predate all of this
+  (vault-wide 5-year demo lockout / 900-second test vault,
+  lender-proposed offers) and keep their creation-time code; the
+  current Phase 3 deployment carries borrower-set terms throughout.
 - **Reputation is a protocol feature** (owner-directed, Dec 26, 2026). The
   owner's framing, verbatim: **"All repayments are public so the borrower
   can gain rep."** Repayment history is a public, first-class record:
@@ -311,13 +650,13 @@ them; live Sepolia runs have not.
   layer: it is how a no-liquidation, no-credit-check market underwrites,
   and it is what lets proven borrowers borrow beyond their collateral's
   market value.
-- **Fee stack — THE CLEAN STACK (owner-directed, Dec 26, 2026)** — exactly
-  FOUR protocol fees, all routed to a single `feeRecipient` address. The
+- **Fee stack — THE CLEAN STACK (owner-directed, Dec 26, 2026; transfer
+  haircut CUT Dec 27, 2026)** — exactly
+  THREE protocol fees, all routed to a single `feeRecipient` address. The
   owner's one-sentence model, verbatim: **"Half a percent to open, a tenth
-  a year, half a percent when a claim changes hands, ten percent of the
-  staking yield. Nothing else."** Every fee executes automatically inside
+  a year, ten percent of the staking yield. Nothing else."** Every fee executes automatically inside
   its triggering transaction — no admin collection calls, no manual
-  claiming, no off-chain steps. **The four values are BOTH the initial
+  claiming, no off-chain steps. **The three values are BOTH the initial
   values every vault starts with AND the hard on-chain maximums — and the
   dial only turns down: `setFeeParams` is a one-way ratchet, so a fee can
   be lowered (to zero) by the protocol owner through the factory but can
@@ -331,8 +670,8 @@ them; live Sepolia runs have not.
   contracts predate this policy and keep their creation-time code and
   settings (0.5% origination / 0.25%/yr servicing / 0.25% repayment / 0.5%
   enforcement / 10% spread / 0.5% haircut, two-way setters inside the old
-  bounds); the Dec 26–27 live Sepolia runs used that pre-cut code. Nothing
-  was redeployed; the clean stack governs all future deployments. Values:
+  bounds); the first Dec 26–27 live Sepolia runs used that pre-cut code.
+  The Phase 3 redeploy (below) carries the clean stack. Values:
   - *Origination* — 0.5% of principal (50 bps; hard maximum 50 bps), paid by
     the BORROWER in the loan currency from the borrower's own funds in the
     funding transaction. The lender disburses the full principal and the
@@ -343,12 +682,22 @@ them; live Sepolia runs have not.
     always us taking ETH — it's always out of collateral."** Servicing is
     denominated and collected **in ETH, drawn out of the borrower's
     collateral** — it is the one named exception to the collateral invariant
-    below. Mechanics: at funding, the loan records a servicing basis = the
-    principal's ETH value at the swap adapter's exact-output quote (the
-    protocol's own execution price; on the mock adapter this includes its
-    0.3% pool-fee markup). Servicing accrues on that basis at 10 bps/yr
-    (actual/365, rounded up) into a per-claim ETH ledger; the basis scales
-    pro-rata as principal settles and moves pro-rata to haircut slices. The
+    below. Mechanics (OWNER CORRECTION, Dec 27, 2026 — this supersedes
+    the original mechanics and panel fix #9h): **the servicing basis is
+    the borrower's ENTIRE collateral balance in the vault — liquid ETH
+    plus staked principal, in native ETH — because "the loans have the
+    entire collateral available."** The per-loan funding-time basis (the
+    principal's ETH value at funding, priced off the adapter's spot or
+    TWAP quote) is DELETED: no adapter quote is read anywhere in
+    servicing. Servicing accrues at 10 bps/yr (actual/365, rounded up)
+    on that total collateral balance, ONLY while the borrower has at
+    least one active loan, as ONE vault-level accrual into a single ETH
+    ledger (`servicingLedger`) — it never stacks across concurrent
+    loans, and a pure depositor with no active loan accrues zero.
+    Accrual is checkpointed at every collateral-changing touch point
+    (deposit, withdrawal, funding, repayment, surrender, stake-exit
+    completion, fee change) on the pre-change balance, so the basis
+    tracks deposits and withdrawals while a loan is active. The
     ledger is **never part of a lender's claim** and is never netted out of
     any loan-token payment — repayments arrive whole. At the settlement
     moments (direct repayment, collateral-funded repayment, withdrawal,
@@ -367,12 +716,16 @@ them; live Sepolia runs have not.
     staked principal. If the forward to the recipient fails, the ETH stays
     in the vault as collateral and a `FeeForwardFailed` event is emitted —
     a failed fee transfer can never brick an exit or a pending call.
-  - *Transfer haircut* — 0.5% of a claim's outstanding principal + interest
-    (50 bps; hard maximum 50 bps) on every holder-to-holder claim-NFT
-    transfer, taken as a slice of the claim itself and minted to the fee
-    recipient as a fee claim at the same rank (see the claims bullet above).
-    No cash moves at transfer time. Surrender is redemption, not a
-    transfer: no haircut on surrender.
+  - *Transfer haircut — CUT (Dec 27, 2026).* An earlier build took 0.5% of
+    a claim's outstanding principal + interest on every holder-to-holder
+    transfer, minted to the fee recipient as a fee claim at the same rank.
+    The owner cut it entirely — removed from the code, not zeroed: no
+    storage, no setter, no event, no fee-claim minting. Claims now transfer
+    whole. Rationale (owner-directed): the haircut taxed the secondary
+    market the lockout depends on, made the protocol a creditor in its own
+    waterfall, and was trivially avoidable via a wrapper contract (five-
+    model panel finding, Dec 27, 2026). (This supersedes judgment call 8
+    below; see judgment call 12.)
   - *Repayment fee — CUT (Dec 26, 2026).* Repaying costs nothing beyond the
     debt itself and the accrued servicing. Removed from all repay paths.
   - *Enforcement fee — CUT (Dec 26, 2026).* The waterfall pays creditors
@@ -387,8 +740,7 @@ them; live Sepolia runs have not.
   waterfall payments to creditors, staking allocation/exit, and debt-free
   withdrawal. Origination is paid by the borrower in the loan currency from
   the borrower's own funds; the staking spread comes only out of reward
-  yield; the transfer fee is a claim haircut that moves no cash at all.
-  The restated invariant is formally stated in VERIFICATION.md (P10,
+  yield. The restated invariant is formally stated in VERIFICATION.md (P10,
   restated — the earlier "fees never touch collateral" form was proven
   against the pre-servicing-draw code and no longer describes the
   protocol).
@@ -398,7 +750,9 @@ them; live Sepolia runs have not.
   thinner than the USDC/WBTC pools, so a large wSOL claim could not be
   settled by the waterfall at any sane price. Rather than dropping wSOL as a
   loan currency, origination of wSOL-denominated loans is capped: a vault
-  rejects funding of a wSOL offer whose principal exceeds `wsolLoanCap`
+  rejects funding that would take the AGGREGATE outstanding wSOL principal
+  across its active loans past `wsolLoanCap` (panel fix #9l, Dec 27, 2026 —
+  the cap originally bound each offer individually)
   (default **250 wSOL**, 9 decimals — ≈ $15K at the ~$60 reference price in
   force when the policy was set, ~6% of the main pool's TVL). The cap binds
   principal only, only for the configured wSOL token, is enforced at offer
@@ -413,6 +767,201 @@ them; live Sepolia runs have not.
   core properties. Full status, scopes and reproduction commands:
   **VERIFICATION.md**. Run: `forge test`, or everything via
   `script/verify.sh`.
+
+## Panel-response record — Phase 2 fixes (Dec 27, 2026)
+
+A five-model review panel audited this code; Phase 1 verified each claim
+against the tree with executable PoCs (`reviews/panel-2026-12-27/
+VERIFICATION-CASH.md`: 11 CONFIRMED, 5 PARTIAL, 2 MISREAD of 18 Cash
+findings, plus two later verified additions WF-A/WF-C from the sixth
+review in `VERIFICATION-PASS.md`). Phase 2 implemented the narrowest
+in-structure correction for every CONFIRMED/PARTIAL finding — math,
+binding and validation only. The enforcement structure is unchanged:
+surrender-by-transfer, seniority waterfall, zero-recovery gate, juniors
+untouched, one pending call at a time. Every PoC scenario is now a
+regression test asserting the fixed behavior (`test/verify/
+VerifyVault.t.sol`, 20 tests; `test/verify/VerifySsv.t.sol`, 10 tests);
+the offline suite is **119/119 passing** (the 89 pre-existing tests all
+still green, plus the 30 regression tests). **These fixes were
+deployed to Sepolia in the Phase 3 redeploy** (see the deployment
+records above; the current deployment additionally carries the
+Dec 27, 2026 owner servicing-basis correction, which superseded fix
+#9h — the suite now stands at 123/123 with the four correction tests
+in `test/PristineServicingBasis.t.sol`). What changed, by finding:
+
+- **#1 Pending-call cap.** `PendingCall` now stores the surrendering
+  holder's `maxEthTotal` at filing; `executePendingCall` spends against
+  the stored cap and ignores any executor-supplied one (the legacy
+  parameter is retained for ABI compatibility and unused). Budget
+  exhaustion reverts and leaves the call pending — it is never treated
+  as collateral exhaustion and never triggers a write-off.
+- **#2 Permit funding binding.** `fundOfferWithPermits` requires
+  `msg.sender == funder` or a funder permit that actually verifies; any
+  presented permit (either leg) that fails now reverts the funding
+  instead of being swallowed. A stranger can no longer settle funding
+  out of a victim's standing allowance by naming them.
+- **#3 SSV reconciliation binding.** `reconcileArrival` credits arrivals
+  only against recorded expectations: harvests up to the in-flight
+  amount; exit sweeps accumulate against the position's recorded
+  expected sweep (`expectedExitProceeds` = principal less harvests
+  taken, set at exit request) and complete the exit only at 90% of
+  expectation (the band that lets a moderately slashed sweep — e.g.
+  30 of 32 ETH — complete). A dust arrival completes nothing and
+  strands nothing: the real sweep reconciles on top of it. A deeper
+  short sweep is finalized only by the vault's attestation
+  (`acceptShortExit`). ETH arriving with no matching expectation stays
+  visible in `unattributedBalance()` and is recoverable to the vault
+  via `recoverStranded` (vault/owner, blocked while any sweep is
+  expected) — never silently absorbed.
+- **#4 SSV deposit binding.** `ValidatorSlot` records the signed deposit
+  amount and the expected withdrawal credentials at provisioning;
+  `stake` deposits exactly the recorded amount under the recorded
+  credentials and reverts `SlotAmountMismatch` otherwise. **Not
+  determined on-chain:** whether the beacon chain ignores a mismatched
+  BLS signature, or a first deposit fixes a pubkey's credentials, is
+  beacon-chain semantics the in-repo mocks cannot establish (they
+  verify deposit data roots only) — the binding enforced here is the
+  one this contract controls: it never makes a deposit its slot did
+  not sign for.
+- **#5 Partial-surrender shortfall scope.** `_settleShortfall` writes
+  down only the surrendered slice of the surrendering claim
+  (`_writeOffSlice`: requested amount less what it recovered,
+  interest-first, servicing basis scaled pro-rata). The unsurrendered
+  remainder keeps its debt and rank and the instrument is returned —
+  matching the liquid path (and the Sol implementation). Senior steps
+  attempted in full keep the full write-off.
+- **#6 Zero-recovery gate math.** The gate's projection is now in token
+  units (`quoteTokensForExactEth` on the post-senior budget), and —
+  the binding change — the gate is a **final postcondition on the
+  caller's actual token receipt**: settlement is measured, and if the
+  caller received zero the whole surrender reverts (no senior paid, no
+  write-off, claim untouched). The gate itself is unchanged.
+- **#7 SSV harvest math.** Harvestable is now the balance above the
+  32 ETH activation floor minus everything already harvested
+  (`principal − VALIDATOR_UNIT − totalHarvested`, tracked cumulatively):
+  past harvests lower the limit instead of raising it, a position with
+  surplus above the floor can harvest exactly that surplus, and no
+  sequence of harvests takes a position below its floor. Applied in
+  both `requestHarvest` and the in-flow `_tryOpportunisticHarvest`.
+- **#8 Funding/collateral binding (collateral half only).** `withdraw`
+  now reverts while any offer is open (`OpenOffersExist`), so the
+  collateral a live offer was posted against cannot be drained before
+  funding. **OWNER-DECISION (not implemented): the rank half** —
+  binding an expected priority at funding would change the
+  acceptance-order priority rule itself; priority remains funding
+  order until the owner rules.
+- **#9a Pending-slot hostage.** A pending call whose recovery has
+  fallen to zero is now CLEARED by `executePendingCall` — pending slot
+  freed, escrowed NFT returned to the surrendering holder, nothing
+  settled, no shortfall recorded — instead of reverting with the slot
+  occupied. Who may call and when a call may be made are unchanged.
+- **#9c Pending-claim repayment.** `repayDirect`/`repayCollateral`
+  cache the payee before `_settle`, so fully repaying a claim whose
+  call is pending (which clears the call and burns the escrowed NFT
+  inside `_settle`) no longer reverts on `ownerOf` of a burned token.
+- **#9d Blacklisted payee — OWNER-DECISION (mitigation only).**
+  Waterfall payments now go through `_payClaim`, which catches a
+  failing token transfer and aborts the surrender with the named
+  error `ClaimPaymentFailed(loanId)`: the blocked claim is left
+  un-settled and Active and no step's effects persist. This does NOT
+  unfreeze a junior surrender behind a blacklisted senior — deferring
+  a senior's payment would change the seniority rule, and no
+  in-structure correction exists. **The full fix is the owner's call.**
+- **#9e Waterfall scaling — documented limitation, no structural
+  fix.** Post-haircut-cut there is no permissionless fragmentation
+  vector (transfers create no claims); the remaining cost is the
+  O(priority × loans) planning loop, measured at ~465k gas for 4 loans
+  and ~1.78M for 16 (kept as a guard test in the regression suite).
+  A per-priority index is future work, deliberately not bundled into
+  a correctness phase.
+- **#9f Fee-change checkpointing.** `setFeeParams` accrues every loan
+  under the old rates before applying new ones — a servicing cut no
+  longer reprices the uncheckpointed interval retroactively.
+- **#9g Reentrancy guards.** `deposit`, `renewProtectionPeriod` and
+  `completeStakeExit` now carry `nonReentrant` (defence in depth; the
+  verification pass found no live loss path through the old surface).
+- **#9h Servicing basis quote — SUPERSEDED by the owner correction
+  (Dec 27, 2026): the funding-time basis itself was deleted; servicing
+  is now priced on the vault's total collateral with no adapter quote
+  read anywhere (see the fee-stack servicing bullet). The TWAP-quote
+  mechanism below is retained in the record as the Phase 2 history.**
+  Where the adapter offers a TWAP
+  quote (the production Uniswap adapter does, via `observe()`), the
+  funding-time servicing basis is priced off the TWAP
+  (`ITwapQuoter.twapEthForExactTokens`) instead of the one-shot spot
+  quote; adapters without one fall back to the spot quote, whose
+  execution on the production adapter is TWAP-band-checked regardless.
+  The basis remains a funding-time constant thereafter, like the
+  loan's rate — making it float would be a terms change, not a fix.
+- **#9i Dust servicing.** A servicing shortfall of ≤ 0.01 ETH against
+  staked collateral no longer forces the exit of a whole 32 ETH
+  position: the amount stays in the ledger (it persists by design) and
+  is drawn at the next liquid settlement touch. Larger deficits keep
+  the exit-request path.
+- **#9k SSV harvest-in-flight lockup.** In `reconcileArrival`'s exit
+  branch, a combined sweep satisfies the outstanding in-flight harvest
+  first and attributes the remainder to the exit, so a landed exit is
+  completable even while a harvest was in flight. (Part (i) of the
+  finding — no *permissionless* EIP-7002 retry — was verified as
+  stated and left: the vault/owner retry exists and is the in-structure
+  path.)
+- **#9l wSOL cap.** The cap now binds the aggregate outstanding wSOL
+  principal across all active loans of the vault, not each offer.
+- **#9m SSV deposit availability.** The vault's `_autoStake` treats the
+  SSV manager's `NoValidatorProvisioned` as stake-on-availability: a
+  tranche forming before any DKG slot exists stays liquid instead of
+  reverting the borrower's deposit, and auto-staking resumes once a
+  slot is provisioned. Any other staking failure still reverts. (When
+  written, the factory wiring was still the escrow manager; the SSV
+  manager was wired into the factory later the same day — see the
+  SSV-wired redeploy record at the top of this file.)
+- **#9n EL yield spread.** The SSV cluster's fee recipient is now the
+  staking manager, not the vault. EL rewards arriving there are
+  forwarded by `forwardElRewards`: net to the vault, with the staking
+  spread skimmed to the vault's fee recipient using the same math as
+  `_forwardSpread` (bps of rewards, rounded up, rate and recipient read
+  live from the vault). Forwarding is blocked while any beacon sweep
+  is expected, when an arrival cannot be told apart from beacon money.
+- **WF-A Operator force-surrender.** `onERC721Received` now reads the
+  transfer's operator and refuses receipt unless `operator == from`:
+  surrender is strictly holder-initiated, so an `approvalForAll`
+  operator (a marketplace) cannot force a surrender/write-off of
+  someone else's claim. A contract holder surrendering its own claim
+  (operator == from) is unaffected.
+- **WF-C Adapter accounting trust.** `_waterfallStep` (and
+  `repayCollateral`'s reported spend) derive `ethSpent` from the
+  vault's own ETH balance delta across the adapter call, never from
+  the adapter's returned value — an adapter that understates its spend
+  or keeps the change can no longer inflate the remaining waterfall
+  budget. No interface change; an honest adapter's behavior is
+  unchanged.
+
+Two findings needed no fix: **#9b** and **#9j** were MISREADs — both
+depended on the transfer haircut, which was cut Dec 27 (the regression
+suite keeps the #9b counter-test as a guard).
+
+**Contract sizes after Phase 2** (`forge build --sizes`, optimizer runs
+200, via-IR): PristineVault **23,956 B** runtime (inside EIP-170, margin
+620 B); SsvStakingManager **17,021 B**; VaultDeployer **25,975 B —
+1,399 B OVER the 24,576 B EIP-170 limit**, because it embeds the
+vault's creation code (25,343 B init). The deployer must be re-split
+before the Phase 3 redeploy can use the factory creation path; that is
+a deployment-mechanics item for Phase 3, flagged here rather than
+absorbed into protocol logic. (The pre-Phase-2 tree's deployer size is
+not recorded in this repo — the sizing figures earlier in this file
+predate the Dec 27 gate generation — so the overage cannot be
+attributed between generations from the record alone.)
+**RESOLVED in Phase 3 (Dec 27, 2026):** the deployer was re-split —
+PristineVault's creation code (25,342 B in the corrected generation)
+is held in two pure data contracts (`VaultInitCodeA` 14,961 B /
+`VaultInitCodeB` 15,259 B runtime) deployed from VaultDeployer's
+constructor; `deployVault` concatenates the chunks, appends the
+constructor arguments, and CREATEs the vault. Final sizes: PristineVault
+**23,951 B** runtime (margin 625 B), VaultDeployer **1,412 B**,
+PristineFactory **2,147 B** (init code 39,418 B, inside the 49,152 B
+EIP-3860 limit) — every deployable contract is inside EIP-170, and a
+byte-identity check proves factory-created vault code is identical to
+a directly deployed PristineVault.
 
 ## What is still simulated or mocked — plainly
 
@@ -471,9 +1020,78 @@ them; live Sepolia runs have not.
   short, exits revert rather than underpay, and a pending call refuses to declare
   shortfall while a matured exit is uncompleted. Real validator integration
   (withdrawal credentials, operator architecture, beacon proofs, slashing/MEV
-  accounting) is a separate component, reviewed in-house, per PROTOCOL.md §8. The manager also
+  accounting) is a separate component, reviewed in-house, per PROTOCOL.md §8. **Mainnet staking route DECIDED (owner, Dec 27, 2026): an SSV/DVT-style operator network** — validator signing keys split into shares across independent operators so no operator holds a whole key, withdrawal credentials held by the vault contract, no validator server of our own, and no liquid-staking token between the collateral and the beacon chain. What remains for the real integration is the credential wiring and beacon-state proofs, not the architecture choice. The manager also
   carries a clearly-labeled `applyPenalty` lab function for simulating consensus
   penalties; it must be removed for production.
+  **SSV integration BUILT, WIRED INTO THE FACTORY, AND DEPLOYED (Dec 27, 2026)** — see the SSV-wired redeploy record at the top of this file. On Sepolia the manager's SSV leg talks to this repo's labeled SSV mocks deployed on Sepolia (no official SSV deployment exists on Sepolia — SSV's testnet is Hoodi); the contract-to-contract calls are real, the SSV/beacon semantics behind them are the mocks'.
+  `SsvStakingManager` (17,021 B runtime after the Phase 2 panel fixes, under the EIP-170 limit) implements
+  the vault's existing staking seam (`IStakingManager`) exactly, with real
+  mechanics behind it: beacon deposits for 0x02 compounding validators (the
+  deposit-data root is computed on-chain and verified by the deposit
+  contract's own algorithm), SSV `registerValidator` with key shares taken
+  as inputs from an off-chain DKG ceremony (the contract never sees a whole
+  validator key and contains no key-splitting logic), clusters of 4–7
+  operators with per-vault configurable operator IDs, EIP-7002 partial
+  withdrawals as the harvest path (0x02 rewards compound in the validator;
+  there is no sweep to skim), and EIP-7002 full-exit as the PRIMARY exit
+  path inside the pending-call flow — SSV `exitValidator` is sent as the
+  co-sign fallback, and `removeValidator` is sequenced after the exit
+  completes because SSV fees accrue until removal. Runway is self-funding
+  per the owner's approved design: a one-time owner/operator seed
+  (`seedRunway`, remainder refundable to the seeder on cluster teardown),
+  after which the runway maintains itself IN-FLOW, per the no-management
+  law (judgment call 11): reward reconciliation and exit completion run
+  the top-up out of harvested rewards held by the manager — never out of
+  collateral principal and never out of new external money — the stored
+  cluster snapshot is re-synced from SSV's views in the same block as
+  every SSV interaction, and harvests chain from reconciliation itself.
+  The external `topUpRunway` / `requestHarvest` entries survive only as
+  optional accelerators the protocol is indifferent to, and
+  `updateClusterSnapshot` only as an owner recovery lever for external
+  desyncs. Reward accounting is realized-only:
+  only yield that has actually arrived back at the manager is ever reported
+  or paid. There is NO `applyPenalty` in this manager (a test asserts a
+  call carrying its selector fails). **One deviation from the route note
+  above, RATIFIED by the owner Dec 27, 2026:** the withdrawal credentials point
+  at the staking manager, not the vault. Two mechanical reasons: EIP-7002
+  honors requests only when the caller IS the credential address (the vault
+  has no precompile call path), and the seam requires `completeExit` to PAY
+  the vault, which only works if beacon proceeds land in the manager first.
+  Custody is unchanged in substance — the manager is an immutable per-vault
+  contract whose only ETH-out paths are its vault, its own SSV cluster
+  balance, and the seed-refund leg — and the SSV execution-layer fee
+  recipient is set to the MANAGER (panel fix #9n, Dec 27, 2026), which
+  forwards EL rewards to the vault net of the staking spread via
+  `forwardElRewards`. **Exit timing:** readiness is
+  arrival-based (the contract believes the landed sweep, never the clock);
+  `expectedExitDuration` is a configurable display estimate only (observed
+  real-world full exit ≈27–32 days end-to-end, Dec 2026) — the escrow
+  model's 7-day figure is not carried over as a promise anywhere. Tests run
+  against labeled mocks (`MockSSVNetwork` — exact snapshot validation,
+  fee accrual settled at each interaction, liquidation-floor enforcement on
+  withdrawals; `MockBeaconDeposit` — verifies deposit roots with the
+  canonical algorithm; `MockWithdrawalPrecompile` — speaks the precompile's
+  raw calldata format and records requests; none of them moves beacon
+  state, and tests deliver sweeps as plain ETH exactly as the real sweep
+  arrives): 22 tests in `test/SsvStakingManager.t.sol`, including a full
+  pending-call flow through a real `PristineVault` wired to this manager
+  through the `IStakingManager` seam, and the in-flow
+  maintenance suite (runway refill and harvest chaining as side effects of
+  reconciliation/exit completion, a ~20M-block silence healed by a single
+  ordinary touch, and maintenance failure — empty pool, desynced snapshot,
+  uncoverable fee — never reverting its host flow). Still owed before this is
+  live staking: the wiring swap (the vault binds the concrete escrow
+  `StakingManager` type, so adopting this manager means retyping the vault
+  to the seam interface plus the deployer/factory clone change —
+  deliberately NOT done in this build and flagged for the owner), a Hoodi
+  testnet live run against the real SSV network and deposit contract,
+  mainnet operator selection + DKG ceremony + cluster registration and
+  seed, and beacon-state proofs for balances/rewards (PROTOCOL.md §9).
+  NOT owed: any keeper or snapshot-sync process — the manager maintains
+  itself in-flow as described above. The one SSV operation that remains
+  manual is operator replacement (remove → reshare → re-register if a
+  cluster operator fails), imposed by the network's own design rather than
+  chosen here; see judgment call 11.
 - **Loan tokens.** `TestToken`s are permissionless-mint Sepolia stand-ins labeled
   "Pristine Test … (Sepolia)". They are not USDC/WBTC/WSOL. Production requires
   the verified token registry and wrapper-risk review in PROTOCOL.md.
@@ -505,7 +1123,9 @@ them; live Sepolia runs have not.
    haircut 0.5%, staking spread 10% — as both initial values and hard
    maximums, adjustable downward only — with the repayment and enforcement
    fees cut entirely (see the fee-stack bullet above); the deployed Sepolia
-   contracts keep their original settings.
+   contracts keep their original settings. (The transfer haircut in this
+   list was itself CUT the next day — see judgment call 12; the current
+   stack is three fees.)
 4. **Enforcement fee — added, then REMOVED, both owner-directed**: an earlier
    build charged 0.5% of waterfall recoveries (first deducted from the
    recovery, then on top from the surrendering holder's own funds). On
@@ -526,6 +1146,9 @@ them; live Sepolia runs have not.
    before its own slices) rather than strict pro-rata — the closest simpler
    rule, chosen because a caller's request is denominated against their own
    claim; the deviation from pro-rata is disclosed here per the brief.
+   SUPERSEDED (Dec 27, 2026): the haircut was cut (judgment call 12), so no
+   fee slices exist and no two claims can share a rank; seniority is plain
+   (priority, creation order) over accepted loans only.
 9. **Servicing as a separate ETH ledger, drawn from collateral**: the owner's
    Dec 26, 2026 correction ("The servicing fee is always us taking ETH —
    it's always out of collateral") inverted this call's original premise.
@@ -543,6 +1166,43 @@ them; live Sepolia runs have not.
     vault position was optional in the brief; the claim side carries the
     transferability the design needs, and a position NFT is a documented
     next step rather than half-built surface.
+11. **No-management law (owner, Dec 27, 2026): "We don't want to have to
+    manage stuff — we shouldn't have to do anything."** Nothing in the
+    protocol may depend on a keeper, a schedule, a checklist, or any
+    recurring human or bot action to keep working. Every maintenance
+    obligation must execute inside flows that already happen: interest
+    accrues on touch, fees settle inside the transactions that trigger
+    them, a pending call completes on the surrendering holder's own
+    incentive to be paid, and the SSV manager's runway top-up and harvest
+    fire as side effects of reward reconciliation and exit completion —
+    never as a process someone runs. An external entry point may exist as
+    an optional accelerator, but the protocol must be indifferent to
+    whether anyone ever calls it. A component that needs to be run is
+    defective by design, however correct its math. The single known
+    exception is imposed by the SSV network itself, not chosen here:
+    replacing a failed cluster operator is a manual reshare procedure —
+    rare, and a 7-operator cluster tolerates two silent failures before it
+    can matter.
+12. **Transfer haircut — added, then REMOVED, both owner-directed**: the
+    clean-stack build (Dec 26, 2026) charged 0.5% of a claim's outstanding
+    balance on every holder-to-holder transfer, minted to the fee
+    recipient as a fee claim at the source claim's rank (judgment call 8
+    governed the slices' rank ties). On Dec 27, 2026 the owner cut the
+    haircut entirely: it taxed the secondary market the lockout depends
+    on (a locked-out lender's only exit is selling the claim), it made
+    the protocol a creditor inside its own waterfall (fee-claim NFTs with
+    surrender rights), and the five-model review panel showed it was
+    trivially avoidable — wrap the claim in a contract, sell the wrapper,
+    the claim never transfers. The fee stack is now THREE fees
+    (origination 0.5%, servicing 0.1%/yr, staking spread 10%); claims
+    transfer whole, and the transfer hook keeps only its surrender gate.
+    The removal is from the code, not a zeroing: no `transferFeeBps`, no
+    `MAX_TRANSFER_FEE_BPS`, no `TransferHaircut` event, no fee-claim
+    minting. The SUPERSEDED first Sepolia deployment predates the cut
+    and still runs the four-fee generation, as disclosed on the site;
+    the current Phase 3 deployment carries the cut (claims transfer
+    whole — exercised live in both Phase 3 smoke tests). This call is
+    recorded so the history isn't silently folded away.
 
 ## Remaining path to mainnet (none of this is done)
 
@@ -568,8 +1228,14 @@ direction; this file is the record of that change.
 3. Deploy `UniswapV3SwapAdapter` with verified mainnet router/quoter/WETH
    addresses and per-token pool verification; integrate the real token registry
    (actual USDC/WBTC/wrapped-SOL contracts and wrapper custody review).
-4. Real staking: validator operator architecture, withdrawal credentials,
-   beacon-state proofs for balances/rewards/penalties (PROTOCOL.md §8–9).
+4. Real staking: operator architecture DECIDED Dec 27, 2026 (SSV/DVT operator
+   network — see the Staking bullet above) and the SSV staking manager BUILT
+   the same day behind the existing seam, tested against labeled mocks.
+   Remaining: the vault/deployer wiring swap (the withdrawal-credential
+   deviation flagged in the Staking bullet was ratified by the owner
+   Dec 27, 2026), a Hoodi testnet live run, mainnet registration (operator
+   selection, DKG ceremony, seed), and beacon-state proofs for
+   balances/rewards/penalties (PROTOCOL.md §8–9).
 5. **Enforceability**: the owner's framing governs — *"The code is the
    enforceability opinion."* No outside counsel will opine on non-recourse
    shortfall treatment, waterfall enforceability, lender licensing exposure,
@@ -669,8 +1335,11 @@ Two facts these builds surfaced, recorded plainly:
   vault created by the parallel testing work, not part of the deployment
   record above; `vaultCount` on the factory therefore reads 2, and the API
   and MCP enumerate both vaults correctly.
-- **The Sepolia deployment predates the locked fee policy.** The contracts
-  deployed above carry the earlier fee generation (live reads: origination
+- **The Sepolia deployment the API still points at predates the locked
+  fee policy.** (The API has not yet been rewired to the Phase 3
+  deployment — that is a separate step; the current on-chain deployment
+  carries the locked policy.) The contracts deployed above carry the
+  earlier fee generation (live reads: origination
   50, servicing **25**, repayment **25**, enforcement 50, staking spread
   1000, transfer 50 bps; on-chain maximums 500/500/500/1000/5000/1000). The
   current source in this repo carries the owner's locked policy — the
@@ -703,10 +1372,12 @@ dependencies): **120 requests/minute per public key and 120/minute per
 client IP** (env overrides `PUBLIC_READ_KEY_RATE_LIMIT_PER_MINUTE` /
 `PUBLIC_READ_IP_RATE_LIMIT_PER_MINUTE`); excess is 429 with
 `Retry-After`. Public production base URL:
-**https://pristine-cash.147-182-162-151.sslip.io** — the launch
-configuration is hosting on the Proof of Wubs droplet (147.182.162.151)
-via systemd + Caddy HTTPS, being stood up separately (parent/integration
-step; not deployed by the API change itself). Tests:
+**https://api.pristine.cash** (since Dec 27, 2026) — hosted on the
+Proof of Wubs droplet (147.182.162.151) via systemd + Caddy HTTPS.
+Domain scheme: pristine.cash + www.pristine.cash serve this site
+(Vercel), api.pristine.cash serves this API (droplet). The original
+hostname https://pristine-cash.147-182-162-151.sslip.io remains live
+as a fallback. Tests:
 `api/test/public-read-api.test.mjs` (`cd api && npm test`) covers key
 success (both headers), 401s, the 403 write rejection, and the rate
 limiter. Instagram sign-in stays **unconfigured/503** (no Meta app), as
@@ -743,11 +1414,13 @@ off-chain only — no contract changes, nothing redeployed):
   `getBorrowerRep(address)`: it aggregates the vault counters
   (`loansTaken`, `loansFullyRepaid`, `loansShorted`, `totalRepaid`,
   `totalShortfall`) across the borrower's vaults using a minimal ABI
-  fragment. **The deployed Sepolia vaults predate the counters**, so for
+  fragment. **The Sepolia vaults the API still points at (the superseded
+  first deployment) predate the counters**, so for
   existing borrowers the profile honestly returns `reputation: null`,
   `reputationAvailable: false`, and a `reputationNote` saying so
   (verified live against the deployer-borrower profile). The counters
-  exist in the current source and will read live on the next deployment.
+  exist in the current source and read live on the Phase 3 deployment
+  once the API is rewired to it.
 - **Instagram sign-in — `api/src/auth.js` (REAL flow, UNCONFIGURED in
   practice).** `GET /auth/instagram` 302s to Instagram's OAuth authorize
   URL; `GET /auth/instagram/callback` exchanges the code, fetches the IG
@@ -770,3 +1443,467 @@ off-chain only — no contract changes, nothing redeployed):
 - **Docs.** `api/README.md`, `api/openapi.yaml` (22 paths), and
   `mcp/README.md` cover the endpoints, the status levels, the checker
   stub, and the session security rule.
+
+## Lender board (2026-12-27) — CURRENT
+
+- **Page:** `web/loans.html`, live at https://pristine.cash/loans.html
+  (production deployment `dpl_CrfxpvUgtzEsZciRTnEX1We9rRjy`; file tree
+  verified to include the `out/middleware` OFAC lambda). Linked from the
+  landing page nav and footer. One page for both sides:
+  - **Lend:** every open offer across all factory vaults (amount, rate,
+    lockout, borrower, borrower rep from `GET /profile/:address`) with a
+    Fund button, plus every loan with its status.
+  - **Borrow:** with a connected wallet (window.ethereum, Sepolia) the
+    visitor sees their own vault — open a vault, deposit ETH, post an
+    offer (currency, amount, rate, lockout years), repay an active loan.
+  - All transactions are built by the API's `/tx/*` builders and signed
+    by the visitor's wallet; the page never holds a key. Fund/repay first
+    check the ERC-20 allowance and send an `approve` from the same wallet
+    when short. No wallet in the browser → the board is read-only and
+    says so.
+- **API additions (live on the droplet, `pristine-cash-api`):**
+  `POST /tx/create-vault` and `POST /tx/deposit` builders
+  (`buildCreateVault` / `buildDeposit` in `api/src/chain.js`;
+  `createVault` added to `FACTORY_ABI`, `deposit` to `VAULT_ABI`).
+  Create-vault carries the honest warning that loan tokens are
+  allowlisted per vault by the factory owner after creation.
+- **CORS (both APIs):** the site origins (pristine.cash / sol.pristine.cash
+  + www) are allowlisted in `api/src/server.js`; preflight returns 204
+  with the read-key headers allowed. Reachability only — reads still need
+  the public read key, `/tx/*` still returns unsigned payloads.
+- **Real open offer on this generation:** DemoVault
+  `0x2806581f86f9a82d8Eda44d7deF07032a3BCc201`, offer 1 — 25 tUSDC at
+  500 bps, 1-year lockout, expires 2027-03-27. proposeOffer tx
+  `0x70f861d96f01b6b3d1aa2cfc0ebaa97e4c88f762701691254aa219acec71e7be`.
+  The borrower (deployer) already carries a max tUSDC allowance to the
+  vault, so browser funding does not stall on the borrower fee leg.
+- **Accent color:** site accent changed gold `#c9a45c` → light purple
+  `#C4B5FD` (`--accent` in `web/style.css`, favicon) across all pages,
+  Jim's direction 2026-12-27.
+
+## Hosted MCP + simplified developers pages (2026-12-27)
+
+- **The agent interface is LIVE.** The MCP server now runs hosted on the
+  PoW droplet as a streamable-HTTP endpoint — an agent connects with the
+  public read key; there is nothing to install or self-host:
+  - Cash: `https://api.pristine.cash/mcp` — systemd `pristine-cash-mcp`,
+    code at `/opt/pristine-cash-host/mcp` (new entry `mcp/src/http.js`),
+    port 4022; Caddy routes `api.pristine.cash/mcp*` to it (existing API
+    routes preserved; backup `Caddyfile.bak-20261227-mcp`).
+  - The tools are unchanged: `mcp/src/server.js` now exports
+    `createServer()` (the stdio bootstrap remains, guarded to direct
+    runs) and `src/http.js` adds the HTTP transport, per-session servers,
+    and the REST API's auth model — public read key via `x-api-key` or
+    Bearer, timing-safe compare, 401 without it, 120 req/min per IP.
+    Demo execution is NOT enabled: the hosted server holds no keys and
+    only returns unsigned transactions.
+  - The hosted MCP imports the DEPLOYED API's `chain.js` through the
+    `/opt/pristine-cash-host/api -> /opt/pristine-cash-api` symlink, so
+    hosted tools and the REST API run identical chain logic and share the
+    API's profile store (`/opt/pristine-cash-api/data/profiles.json`).
+  - Verified from outside (2026-12-27): initialize → 200 + session id;
+    tools/list → 17 tools; `pristine_protocol_info` → live Sepolia data
+    (factory `0x99b2…f608`, vaultCount 2); no key → 401; REST `/protocol`
+    on the same host regression-checked (200 with key, 401 without).
+  - Ops note: the first MCP env files were written with a redacted
+    placeholder where the read key belonged (the value was substituted
+    before it reached the droplet) and the endpoint 401'd every key;
+    fixed by copying `PUBLIC_READ_API_KEY` server-side from the API env
+    files. Do not write key values through the exec path.
+- **Developers page simplified** (`web/docs.html`): the endpoint and tool
+  tables and all setup walkthroughs are gone. What remains: **API** (base
+  URL + public read key + one line on what reads return), **Agents**
+  (hosted MCP URL + connect snippet; the repo is linked for source — no
+  self-hosting instructions), **Transactions** (the API builds unsigned
+  transactions; your wallet signs; the API never holds keys), **Links**
+  (OpenAPI spec in the repo, code, terms). Deployed as
+  `dpl_2m2cuCwiwksqChtDeNjvhqyqQAme` (middleware in the build output).
+- **Main page closing block** (`web/index.html`, new `#connect` section
+  at the bottom, Jim's direction 2026-12-27): the public read API key
+  displayed as text, with an "Agents connect" button directly under it
+  linking to `docs.html#agents`. Same deployment as above.
+
+## Full i18n — every language (2026-12-27)
+
+- **Both sites are fully internationalized**: pristine.cash and
+  sol.pristine.cash, all pages (index, docs, loans, terms). Production
+  deployments: Cash `dpl_VmhFend7LqzR7nTAZNC7TXDR29u2`, Sol
+  `dpl_AmPFp7nhBJJdHnB1GSR2MsuBaj1A` — both READY, `out/middleware`
+  lambda verified in each build's file tree, all pages + `i18n.js`
+  return 200 from an allowed region.
+- **Languages (24):** English, Spanish, Portuguese (BR), French, German,
+  Italian, Dutch, Polish, Russian, Ukrainian, Turkish, Arabic, Persian,
+  Hindi, Bengali, Urdu, Chinese Simplified, Chinese Traditional,
+  Japanese, Korean, Vietnamese, Thai, Indonesian, Filipino.
+- **Mechanism:** all user-visible strings live in per-language
+  dictionaries in `web/i18n.js` (207 keys per language, generated — see
+  below). Pages carry `data-i18n` / `data-i18n-html` /
+  `data-i18n-content` / `data-i18n-aria` attributes; the loans board's
+  JS renders through `t(key, vars)` (statuses mapped via
+  `status.<lowercased>`, unknown API statuses fall back to the raw
+  word). A `<select id="langSwitch">` sits in the header of every page;
+  first visit auto-detects from `navigator.languages` (zh-HK/TW/MO →
+  Traditional, other zh → Simplified, pt-* → pt-BR dictionary); the
+  choice persists in `localStorage` (`pristine-lang`) across pages and
+  visits. English is the default and the per-key fallback. Adding a
+  language = adding one dictionary and one `I18N_LANGS` entry — no
+  page or code changes.
+- **RTL:** Arabic, Persian and Urdu set `dir="rtl"`; `style.css` carries
+  the mirror rules (table alignment/padding flip, `pre` stays LTR,
+  addresses `unicode-bidi: embed`). Verified in a DOM harness: ar
+  detection flips `document.dir` and renders Arabic strings.
+- **Terms governing-language clause:** both terms pages gained a
+  "Language" section, translated into every language: the page is
+  provided in other languages for convenience only and the English
+  version governs any difference. Translations are machine translations
+  of the approved English text; fee figures stay as numerals.
+- **OFAC blocked page localized too:** `web/middleware.ts` blocking sets
+  and 451 behavior are unchanged; the blocked page body is now served
+  in the visitor's `Accept-Language` language (same 24, English
+  fallback), with `dir=rtl` for ar/fa/ur.
+- **Board verification (pre-deploy, files identical to production):**
+  the real loans.html scripts were run in Node against the live APIs
+  with the dictionaries applied — German and Japanese, both sites:
+  live offers/loans tables rendered with translated headers, Fund
+  buttons (de "Finanzieren", ja "資金提供"), rep text, lockout units
+  ("1 Jahr" / "1 年") and translated "Active" status. Wallet flows
+  untouched (all strings only).
+- **Final production state at this deployment:** corrected Fees
+  sentence live on both index pages ("Origination comes out of the
+  funding — half a percent, taken as the loan funds. Only servicing
+  comes out of the collateral: a tenth a year, in ETH." / "…in SOL."),
+  Cash step 2 lists "(USDC, EURC, WBTC or wrapped SOL)", the #connect
+  block (public read key + Agents connect button) is present on both
+  main pages, and the loans board is linked from nav and footer.
+  Known risk: if the origination job redeploys either site from
+  pre-i18n sources it would wipe the i18n layer; regenerate from the
+  build sources below and redeploy.
+- **Build sources (not in this repo):** `~/workspace/pristine/i18n-build/`
+  — `strings_en.json` (English master, 207 keys, site tokens
+  {BRAND}/{ASSET}/{DEX}/{MCPURL}), `lang_<code>.json` × 23,
+  `gen_i18n.py` (validates key sets, placeholder tokens and HTML tag
+  parity per key, emits both sites' `web/i18n.js` + `web/middleware.ts`),
+  `annotate_*.py` (page rewiring), `deploy_site.py` (Vercel file-upload
+  deploy used above).
+- **Bundle files:** `web/index.html`, `web/docs.html`, `web/loans.html`,
+  `web/terms.html`, `web/style.css`, `web/middleware.ts`, `web/i18n.js` (new).
+
+## Origination-netting generation — Dec 27–28, 2026 (owner ruling)
+
+Jim, from his Fees-section screenshot (Dec 27, 21:45–21:48 ET): the
+origination fee was implemented as a separate pull from the borrower's
+wallet at funding (plus a borrower permit leg in fundOfferWithPermits).
+"That should never be how this works" — he tapped **"Take origination
+out of the funding."**
+
+- **New funding semantics (this generation):** the lender disburses
+  exactly the posted principal P through the vault; the origination fee
+  (0.5% of P, same bps-ceil computation, same hard cap, dials down
+  only) is routed to `feeRecipient` OUT OF THE FUNDING as it passes
+  through; the borrower receives P − fee in the same transaction. The
+  borrower's separate fee payment, its allowance, and the borrower
+  fee-permit leg are REMOVED — funding requires nothing from the
+  borrower beyond their posted offer. Loan accounting stays on the
+  full posted principal P (repayment obligation = P + interest; the
+  fee is a funding haircut, not a principal reduction). Servicing is
+  unchanged: still the only fee taken from collateral.
+- **Contracts:** `PristineVault._fundOffer` rewritten (single pull
+  funder → vault, then fee → feeRecipient, P − fee → borrower);
+  `fundOfferWithPermits` is now 3-arg (offerId, funder, funderPermit).
+  `src/VaultInitCode.sol` regenerated (creation code 25,157 B, runtime
+  23,773 B). Full suite green: **127 passed / 0 failed / 8 skipped**
+  (12 suites, incl. the verify PoCs) — same counts as the prior
+  generation's baseline.
+- **feeRecipient is now the Pristine wallet**
+  `0x77efa13fd649f658ed7b6529ea816ddf292bb83e` (owner steer: all three
+  fees route there; testnet wiring matches the intended mainnet
+  shape). The prior generation pointed it at the deploy/test wallet.
+  Verified on-chain and via the API `/protocol` response after
+  redeploy.
+- **EURC added as a loan currency (owner steer):** tEURC test token
+  deployed (below), allowlisted on the demo vault via the factory,
+  registered in the Cash API's token registry (env `TOKEN_REGISTRY`:
+  symbol EURC, 6 decimals) so offers/loans denominate as EURC. A demo
+  offer of **25 tEURC at 500 bps, 1-year lockout** was posted from the
+  demo vault and left open; it reads back open through the API
+  (tokenSymbol "EURC", principalFormatted "25.0") and is visible on
+  the lender board. The real mainnet EURC (Circle, Ethereum mainnet
+  `0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c`) is the mainnet
+  allowlist target.
+- **New Sepolia generation** (deployed Dec 28, step-by-step `cast send`
+  over publicnode, every receipt asserted; records in
+  `~/workspace/pristine/hidden_files/netting-deployment.json`):
+  - Factory: `0xfd2C29eB1B9306Ebabb40dfF206b639C3802c6AE` (block 12427427)
+  - VaultDeployer: (internal to the factory)
+  - DemoVault: `0x691181c7b7f3409f739fa705c2764ee2e5156077` (SSV clone
+    `0x0e7c93B0CA61B77528dBFb5DeDD568aA1f924B9a`)
+  - SSV impl: `0x2C0916936d36068D8CAC43Ea38EDc6F6dda3b744`
+  - MockSSVNetwork: `0xB9499fC32Da532dB321972160ce5d7b4c98A425a`
+  - MockBeaconDeposit: `0x4eEcEe85a6c17b6229E323814b87Ed9C13f092D2`
+  - MockWithdrawalPrecompile: `0x85E2d7294423a47C0A261976256c6cCaFe57a9C1`
+  - MockSwapAdapter: `0x9f3888A85f722e375b067D71aBeeE6f7d702C4Ac`
+  - **tEURC: `0x1B71EaAA73851612491b61855B5AcC485a006e5a`** (new);
+    tUSDC `0x4Cfd6E28a609Bc72502Aa723bE37c60a743ab074`, tWBTC
+    `0x2962daBC99369C2471e673fa59b7ca84858CD7dC`, tWSOL
+    `0x60653949a4a8Dd2678B3b0FDA9a8Ecdad84Fa1aF` reused (they are
+    generation-independent).
+  The previous (SSV-wired) generation stays on-chain untouched under
+  its own rules (factory `0x99b2f60e…`).
+- **Deploy surprise (recorded so it is not re-litigated):** live
+  Sepolia creation of the factory reverted twice at ~16.3M gas and
+  publicnode's `eth_estimateGas` rejected it outright, while the
+  identical transaction succeeded in fork simulation priced at
+  ~10.2M gas. With an explicit 60M gas limit the same creation
+  succeeded, consuming **55,216,192 gas** — the live chain's current
+  gas schedule prices these large nested creations ~5x above what
+  local fork tooling reports. Rule for future generations: pass
+  explicit, generous gas limits on factory/vault creations; do not
+  trust fork gas estimates on Sepolia right now. (ETH cost is still
+  negligible — effective price ~0.0008 gwei.)
+- **Smokes** (records in `hidden_files/netting-smokes.json`):
+  1. Fund → claim NFT with netting asserted on-chain: lender paid
+     exactly 10,000e6 tUSDC (tx `0xc9795605…1ec563e`), Pristine wallet
+     received the 50e6 fee, borrower received 9,950e6, vault held 0,
+     borrower allowance untouched (zero). Loan 0, claim NFT 1.
+  2. Whole-claim transfer A → C (tx `0x9adfc32f…2def4a`): principal
+     and priority unchanged.
+  3. Senior-first surrender on a fresh vault
+     (`0x152785c64569eac19eb396bb23d50066e0bf88db`): both fundings
+     netted (senior 20e6 → fee 0.1e6 / borrower 19.9e6, tx
+     `0xd5525c64…3980`; junior 10e6 → fee 0.05e6 / borrower 9.95e6, tx
+     `0xed7f034a…5ccd`); junior surrender (tx `0x1d4aa194…6ae8e`) paid
+     the senior 20,000,000 in full, junior recovered 5,124,626 —
+     identical waterfall numbers to the prior generation.
+  4. EURC demo offer (above): offer 1 on the demo vault, tx
+     `0xa47d7c0e…63c3f`, left open.
+- **API/MCP:** `buildFundOfferWithPermits` drops the borrower permit
+  leg; `api/src/abi.js` regenerated from the artifact (3-input
+  `fundOfferWithPermits`); `chain.js` defaults updated (factory +
+  DEPLOY_BLOCK 12427427) and gained the `TOKEN_REGISTRY` override;
+  fee copy updated across API/MCP descriptions. Hosted API + MCP
+  redeployed on the PoW droplet (systemd `pristine-cash-api` /
+  `pristine-cash-mcp` restarted); `/protocol` verified live:
+  factory `0xfd2C29eB…`, **feeRecipient `0x77EfA13F…bB83E`**. (The
+  droplet env still points `RPC_URL` at sepolia.drpc.org — reads have
+  verified correct all along; the fabrication hazard was in
+  deployment receipts, which the API never uses. Left as is, noted
+  here.)
+- **Site:** Fees note now reads "Origination comes out of the funding
+  — half a percent, taken as the loan funds. Only servicing comes out
+  of the collateral: a tenth a year, in ETH."; step 2 lists
+  "(USDC, EURC, WBTC or wrapped SOL)"; the testnet contracts table
+  points at the new factory/demo vault/adapter and adds the tEURC
+  row. Deployed `dpl_489V9GNVKXPsXkakzhQb7eCh6X5R` (middleware lambda
+  verified in the build tree) on top of the board + i18n layers —
+  nothing of theirs was reverted (loans board, #connect block,
+  #C4B5FD accent, 24-language i18n all live). Sentence verified live.
+
+## Burn-on-repayment generation — Dec 28, 2026 (owner ruling)
+
+Jim (Dec 28, ~03:21 ET), on learning a senior lender paid in full
+through someone else's surrender kept a live claim NFT: **"I don't
+like that the senior lenders nft is still out there even though his
+claim was paid in full."**
+
+- **New rule (this generation):** a loan's claim NFT (tokenId =
+  loanId + 1) is **burned in the same transaction that pays the loan
+  in full, on every payment path, whoever holds it** — (a) a waterfall
+  step during a surrender settlement, including seniors who did not
+  surrender; (b) direct borrower repayment in full (`repayDirect`);
+  (c) collateral-funded repayment in full (`repayCollateral`); (d) any
+  shortfall settlement step that pays a non-caller in full. The vault
+  is the ERC-721 contract, so it burns unilaterally; the holder never
+  presents anything. **Partial payments never burn** — a loan with any
+  outstanding keeps its NFT. The caller's own surrender behavior is
+  unchanged (full → burned, partial → returned). The pre-existing
+  "present a settled instrument to extinguish it" path stays as a
+  backstop.
+- **Boundary call (flagged to the owner):** a loan that ends
+  **ResolvedUnrecovered** (written off, NOT paid) does **not** burn a
+  non-caller's NFT — it was never paid in full, and the live NFT is
+  the recorded-loss instrument. The surrendering caller's own token
+  still burns via the existing surrender behavior. **SUPERSEDED the
+  same day (~05:21 ET) by the owner's burn-on-settlement ruling —
+  see the next section.**
+- **Contracts:** `PristineVault._settle` (the single choke point for
+  direct repayment, collateral-funded repayment, waterfall steps, and
+  full shortfall steps) now calls an idempotent `_burnClaim(loanId)`
+  helper on the Repaid transition; the `_writeOff` remaining==0 →
+  Repaid branch burns too. Payees are cached BEFORE settlement in the
+  waterfall/shortfall paths (a full settle burns inside `_settle`,
+  after which `holderOf` would revert — the panel fix #9c pattern,
+  extended). Burns are idempotent: an already-burned or
+  vault-held token can never revert a settlement. `src/VaultInitCode.sol`
+  regenerated (creation code 25,215 B; regenerator at
+  `~/workspace/pristine/hidden_files/regen_initcode.py` — source
+  changes are NOT exercised by tests until the init code is
+  regenerated, because test vaults deploy through the factory).
+- **Tests:** full suite **131 passed / 0 failed / 8 skipped** (netting
+  baseline 127 + 4 net-new): waterfall burns the senior's claim when
+  paid in full by a junior's surrender; direct full repayment burns;
+  collateral-funded full repayment burns; partial waterfall and
+  partial direct repayment keep the claim alive; a shortfall partial
+  surrender keeps the unsurrendered remainder's claim. One older test
+  (`testTransferOfSettledClaimStaysClean`) was rewritten as
+  `testDirectFullRepaymentBurnsClaim` — its premise is what the
+  ruling abolished.
+- **New Sepolia generation** (deployed Dec 28, step-by-step `cast
+  send` over publicnode with explicit generous gas limits, every
+  receipt asserted; records in
+  `~/workspace/pristine/hidden_files/burn-deployment.json`; deploy
+  script `deploy_burn.py`):
+  - Factory: `0x0C9973e81b1eA6B6A654689D09d9Fa69Bd303566` (block 12428871)
+  - DemoVault: `0x6c0E2589D60F00D495171960D733C85dac291478` (SSV clone
+    `0x275eAeC93cfefc5f2F787FC50cAed40039aFc24C`)
+  - Reused unchanged from the netting generation: SSV impl
+    `0x2C0916936d36068D8CAC43Ea38EDc6F6dda3b744`, MockSSVNetwork
+    `0xB9499fC32Da532dB321972160ce5d7b4c98A425a`, MockBeaconDeposit
+    `0x4eEcEe85a6c17b6229E323814b87Ed9C13f092D2`,
+    MockWithdrawalPrecompile `0x85E2d7294423a47C0A261976256c6cCaFe57a9C1`,
+    MockSwapAdapter `0x9f3888A85f722e375b067D71aBeeE6f7d702C4Ac`,
+    tUSDC/tWBTC/tWSOL/tEURC (addresses in the netting section).
+  - feeRecipient verified on-chain and via `/protocol`:
+    Pristine wallet `0x77efa13fd649f658ed7b6529ea816ddf292bb83e`.
+  - The createVault receipt poll hit a transient publicnode failure
+    mid-deploy; the step was recovered and verified on-chain
+    (vaultCount == 1, vaults(0) matches) rather than re-sent.
+  - The netting generation (factory `0xfd2C29eB…`) stays on-chain
+    untouched under its own rules.
+- **Smokes** (records in `hidden_files/burn-smokes.json`; script
+  `smokes_burn.py`):
+  - **A (waterfall burn):** fresh vault, senior B 20 tUSDC / junior D
+    10 tUSDC; junior surrender (tx `0xb3b213a4…c46d`) paid the senior
+    **20,000,000 in full**, junior recovered 5,124,626 (identical
+    waterfall numbers to both prior generations); senior loan Repaid,
+    junior ResolvedUnrecovered; **the senior's claim NFT 1 is burned —
+    `ownerOf(1)` reverts — even though the senior never surrendered
+    it.** The junior's own token burned via its surrender.
+  - **B (direct repayment burn):** DemoVault loan 0 (A funded 10,000
+    tUSDC): a partial `repayDirect` of 4,000 tUSDC left the claim NFT
+    alive with A; the completing 6,000 tUSDC `repayDirect` (tx
+    `0x6ec63407…e46`) paid the loan in full and **burned claim NFT 1
+    in the same transaction** (`ownerOf(1)` reverts).
+  - **C:** the EURC demo offer re-posted on the new DemoVault (offer
+    1, 25 tEURC, 500 bps, 1y lockout, tx `0xbf33646b…e216`), left open.
+- **API/MCP:** hosted API + MCP repointed on the PoW droplet
+  (FACTORY_ADDRESS env on both services + `api/src/chain.js` default +
+  DEPLOY_BLOCK 12428871) and restarted. Verified live: `/protocol`
+  returns the new factory and the Pristine-wallet feeRecipient,
+  vaultCount 2; **the repaid smoke-B loan reads back with status
+  "Repaid" and `holder: null`** — claim reads already tolerate burned
+  tokens (`holderOf`/`ownerOf` are try/caught in `chain.js`), repaid
+  loans display from loan state, not NFT existence. No API code change
+  was needed for the burn rule beyond the repoint. MCP initialize
+  handshake verified live.
+- **Files changed in this generation (add to the Dec 28 push
+  bundle):** `src/PristineVault.sol`, `src/VaultInitCode.sol`,
+  `test/PristineClaims.t.sol`, `api/src/chain.js`, `api/.env.example`,
+  `REALITY.md`.
+
+## Burn-on-settlement generation — Dec 28, 2026 (owner ruling, extends burn-on-repayment)
+
+Jim (Dec 28, ~05:21 ET), after confirming the write-off itself ("It's
+the lenders choice to call — that settles the loan"): **"So there
+should not be an nft left."**
+
+- **New rule (this generation):** a claim NFT exists **exactly while
+  its loan has outstanding balance**. Burns fire on **every** terminal
+  transition — **Repaid** (previous generation) **and
+  ResolvedUnrecovered** (write-off via the surrender settlement path,
+  including non-caller loans resolved by a full shortfall step) — in
+  the same transaction, whoever holds the claim. This supersedes the
+  boundary call in the previous section (written-off non-caller
+  claims kept their NFT as a loss record; the owner rejected that).
+  The loss record lives in loan state + the `ShortfallRecorded`
+  event, not in a lingering token. Partial payments and partial
+  surrenders never burn (loan still outstanding — unchanged).
+- **Contracts:** `_writeOff`'s ResolvedUnrecovered branch and
+  `_writeOffSlice`'s terminal branch now call the same idempotent
+  `_burnClaim(loanId)` used for Repaid. A full audit found exactly
+  four `status = LoanStatus` transition sites (`_settle` → Repaid,
+  `_writeOff` remaining==0 → Repaid, `_writeOffSlice` →
+  ResolvedUnrecovered, `_writeOff` → ResolvedUnrecovered) and all
+  four burn; the staking-pending completion paths route through
+  `_settleShortfall` into the same helpers, so no terminal path
+  bypasses the burn. `_burnClaim` never reverts (skips
+  already-burned/never-minted tokens), so no settlement can be
+  blocked by a burn. `src/VaultInitCode.sol` regenerated (creation
+  code 25,233 B).
+- **Reachability note (stated plainly):** with a **fixed-rate**
+  adapter, a NON-caller write-off cannot persist — the zero-recovery
+  projection prices every senior in full before execution, and the
+  binding postcondition binds the caller — so the burn job's
+  boundary case is unreachable in the mock environment (unit tests
+  and Sepolia alike). It **is** reachable with a real AMM: each
+  exact-output buy moves the pool, so a later senior step re-quotes
+  past the remaining budget mid-waterfall and is written off while
+  the caller still recovers (when the caller also holds that senior
+  claim, the postcondition passes on its partial payment). The new
+  test proves the burn on exactly that path, using a test-only
+  `DriftingAdapter` whose price triples after every exact-output
+  swap. **No terminal transition was found that cannot burn
+  atomically** — every ResolvedUnrecovered assignment sits in the
+  same call tree as its `_burnClaim`.
+- **Tests:** full suite **132 passed / 0 failed / 8 skipped** (burn
+  baseline 131 + 1 net-new): `testWriteOffBurnsNonCallerClaim` — a
+  middle senior claim, never surrendered, is partially bought at the
+  drifted price and written off by the full-shortfall step; its NFT
+  is burned (`ownerOf` reverts), the shortfall (12,666,666,667 of
+  20,000,000) is recorded in loan state, and the senior ahead of it
+  was paid in full and burned as before.
+- **New Sepolia generation** (deployed Dec 28, step-by-step `cast
+  send` over publicnode, explicit generous gas limits, every receipt
+  asserted; records in
+  `~/workspace/pristine/hidden_files/burn2-deployment.json`; deploy
+  script `deploy_burn2.py`):
+  - Factory: `0x4E1CAc95cb0CfcC1fb3A2Ff7d3f473b50b9D45a3` (block 12429393)
+  - DemoVault: `0xf793f943F60808f3209Af86e18299A8e87949436` (SSV clone
+    `0xC5cBa296f67c5B9661fC421c5f77e97911444eaB`)
+  - Reused unchanged from the burn generation: SSV impl, the SSV mock
+    stack, the MockSwapAdapter, and tUSDC/tWBTC/tWSOL/tEURC
+    (addresses in the burn section).
+  - feeRecipient verified on-chain and via `/protocol`:
+    Pristine wallet `0x77efa13fd649f658ed7b6529ea816ddf292bb83e`.
+  - Transient publicnode receipt failures (IncompleteRead) hit the
+    createVault steps of both the deploy and the smoke run; each was
+    recovered and verified on-chain (vaultCount / vaults(n) /
+    borrower) rather than re-sent — same failure mode as the burn
+    generation's deploy.
+  - The burn generation (factory `0x0C9973e8…`) stays on-chain
+    untouched under its own rules.
+- **Smokes** (records in `hidden_files/burn2-smokes.json`; scripts
+  `smokes_burn2.py` + the B/C recovery runner `smokes_burn2_bc.py`):
+  - **A (waterfall full-pay burn + write-off burn):** fresh vault
+    `0xDe493b1396e23d38236Cc9C343F395AF33c453Ef`, senior B 20 tUSDC /
+    junior D 10 tUSDC; the junior's surrender (tx
+    `0x21a412a080142346d36ddd27daa8f1d6e9f15c8fbab07006fb44a208c15be61b`,
+    block 12429417) paid the senior **20,000,000 in full** (Repaid;
+    claim NFT 1 burned, `ownerOf(1)` reverts) and recovered
+    **5,124,626** for the junior — identical waterfall numbers to
+    prior generations — whose loan settled **ResolvedUnrecovered
+    with shortfall 4,875,374 recorded in loan state, and its claim
+    NFT 2 is burned (`ownerOf(2)` reverts)**: a write-off settlement
+    leaves no NFT. (The surrender tx landed during a run that died
+    on the transient receipt failure; the end state was verified by
+    direct on-chain reads, recorded in `burn2-smokes.json`.)
+  - **B (direct repayment burn, re-run):** DemoVault loan 0 (A
+    funded 10,000 tUSDC): partial `repayDirect` kept the claim alive
+    with A; the completing `repayDirect` (tx
+    `0xfc9280f012f518f976aec907bc17788d82ae34db0577e864de7dca8e2cce636a`)
+    burned claim NFT 1 in the same transaction.
+  - **C:** the EURC demo offer re-posted on the new DemoVault (offer
+    1, 25 tEURC, 500 bps, 1y lockout, tx
+    `0x9c61288ad32c26a8b9da8b58d341656b7bfc68b3f92c4c55243cbebbefe5dddf`),
+    left open.
+- **API/MCP:** repointed on the PoW droplet (FACTORY_ADDRESS env on
+  both services + `api/src/chain.js` default + DEPLOY_BLOCK 12429393,
+  in the repo and both droplet copies) and restarted. Verified live:
+  `/protocol` returns the new factory, the Pristine-wallet
+  feeRecipient, vaultCount 2; the smoke-A loans read back from loan
+  state with `holder: null` — the written-off loan shows status
+  "ResolvedUnrecovered" with its shortfall, the repaid senior
+  "Repaid" — claim reads tolerate burned tokens exactly as under
+  burn-on-repayment.
+- **Files changed in this generation (add to the Dec 28 push
+  bundle):** `src/PristineVault.sol`, `src/VaultInitCode.sol`,
+  `test/Pristine.t.sol`, `api/src/chain.js`, `REALITY.md`.

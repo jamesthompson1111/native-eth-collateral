@@ -10,8 +10,9 @@
  *     protocolInfo(), listVaults(), vaultDetail(addr), listOffers(vault),
  *     listLoans(vault), getLoan(vault, loanId), getClaim(vault, tokenId),
  *     getFees(vault),
- *     buildProposeOffer(vault, { token, principal, rateBps, expiry }),
- *     buildAcceptOffer(vault, offerId),
+ *     buildProposeOffer(vault, { token, principal, rateBps, lockoutYears, expiry }),
+ *     buildFundOffer(vault, offerId),
+ *     buildFundOfferWithPermits(vault, { offerId, funder, funderPermit? }),
  *     buildRepayDirect(vault, loanId, debtAmountDecimal),
  *     buildTransferClaim(vault, { from, to, tokenId }),
  *     buildSurrender(vault, { from, tokenId, amountDecimal?, maxEthInWei? })
@@ -28,10 +29,11 @@
  *
  * Config (env):
  *   RPC_URL          default https://sepolia.drpc.org
- *   FACTORY_ADDRESS  default 0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F
+ *   FACTORY_ADDRESS  default 0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b
  */
 
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -46,7 +48,7 @@ import { JsonRpcProvider, Wallet } from "ethers";
 
 const RPC_URL = process.env.RPC_URL || "https://sepolia.drpc.org";
 const FACTORY_ADDRESS =
-  process.env.FACTORY_ADDRESS || "0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F";
+  process.env.FACTORY_ADDRESS || "0x956BB8aaE56442B960636d3C2f5cB00c93E4B68b";
 const DEMO_EXECUTE = process.env.DEMO_EXECUTE === "1";
 const DEMO_SIGNER_KEY_FILE = process.env.DEMO_SIGNER_KEY_FILE || "";
 const DEMO_MODE = DEMO_EXECUTE && DEMO_SIGNER_KEY_FILE.length > 0;
@@ -256,8 +258,9 @@ const EXECUTE = {
 
 const PROTOCOL_BLURB =
   "Pristine Cash protocol basics: loans are PERPETUAL — no maturity date, no liquidation, no price triggers; " +
-  "a loan runs until the borrower repays or (after the enforcement lockout) a claim holder enforces by surrender. " +
-  "Priority between loans is fixed by ACCEPTANCE order and never resets. Every payment goes to the claim's CURRENT holder.";
+  "a loan runs until the borrower repays or (after that loan's own enforcement lockout) a claim holder enforces by surrender. " +
+  "Terms are always set by the BORROWER (currency, amount, rate, lockout years); a lender only funds them as posted. " +
+  "Priority between loans is fixed by FUNDING order and never resets. Every payment goes to the claim's CURRENT holder.";
 
 const TOOLS = [
   {
@@ -270,14 +273,14 @@ const TOOLS = [
   {
     name: "pristine_list_vaults",
     description:
-      "List every Pristine vault created by the factory, with each vault's borrower and basic state. A vault belongs to ONE borrower; lenders lend into a specific vault by accepting that borrower's offers (see pristine_list_offers / pristine_accept_offer).",
+      "List every Pristine vault created by the factory, with each vault's borrower and basic state. A vault belongs to ONE borrower; lenders lend into a specific vault by funding that borrower's posted offers (see pristine_list_offers / pristine_fund_offer).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => ok(await (await getClient()).listVaults()),
   },
   {
     name: "pristine_get_vault",
     description:
-      "Full detail for one vault: borrower, native-ETH collateral balance, lockout end (before that time NO enforcement/surrender is possible), loan and offer counts, staking state, and which loan tokens are allowed.",
+      "Full detail for one vault: borrower, native-ETH collateral balance (liquid + staked), the vault-level servicing ledger (ETH accrued at 0.1%/yr on total collateral, only while a loan is active), any pending surrender call, loan count, fee parameters, and staking state. Enforcement lockouts are PER LOAN in this protocol — check each loan's unlockTime via pristine_list_loans / pristine_get_loan.",
     inputSchema: {
       type: "object",
       properties: { vault: { ...ADDR, description: "The vault contract address." } },
@@ -290,7 +293,7 @@ const TOOLS = [
   {
     name: "pristine_list_offers",
     description:
-      "List a vault's loan offers. Anyone may PROPOSE an offer (it only records terms — no funds move). An offer becomes a real loan only when the vault's BORROWER accepts it; at acceptance the lender's funds are pulled, the borrower receives the principal, and a claim NFT is minted to the lender. Expired or cancelled offers cannot be accepted.",
+      "List a vault's loan offers. Offers are posted by the vault's BORROWER on the borrower's own terms — exactly four fields: currency, amount, rate, lockout years (plus an expiry). Posting moves no funds. An offer becomes a real loan only when a LENDER funds it exactly as posted; at funding the funder disburses the full posted principal, the origination fee is netted out of that funding as it passes through the vault (the borrower receives principal − fee and owes the full principal), and a claim NFT is minted to the funder. Expired or cancelled offers cannot be funded.",
     inputSchema: {
       type: "object",
       properties: { vault: { ...ADDR, description: "The vault contract address." } },
@@ -303,7 +306,7 @@ const TOOLS = [
   {
     name: "pristine_list_loans",
     description:
-      `List a vault's loans (accepted offers). ${PROTOCOL_BLURB} Each loan shows its debt, interest rate, priority rank, and the claim NFT that represents it (tokenId = loanId + 1).`,
+      `List a vault's loans (funded offers). ${PROTOCOL_BLURB} Each loan shows its debt, interest rate, priority rank, its own enforcement unlock time, and the claim NFT that represents it (tokenId = loanId + 1).`,
     inputSchema: {
       type: "object",
       properties: { vault: { ...ADDR, description: "The vault contract address." } },
@@ -337,7 +340,7 @@ const TOOLS = [
   {
     name: "pristine_get_claim",
     description:
-      "Detail for one claim NFT: its current holder, the loan it represents, its outstanding balance, currency, rate and priority rank. NOTE: transferring a claim is NOT free — each transfer shaves the protocol transfer fee off the claim's balance (the shaved slice becomes the fee recipient's own claim at the same rank), so a claim's balance drops a little on every transfer. All payments for the loan go to whoever holds the claim at payment time.",
+      "Detail for one claim NFT: its current holder, the loan it represents, its outstanding balance, currency, rate and priority rank. NOTE: transferring a claim is free and moves it whole — no fee is taken and the claim's balance and rank arrive unchanged. All payments for the loan go to whoever holds the claim at payment time.",
     inputSchema: {
       type: "object",
       properties: {
@@ -358,7 +361,7 @@ const TOOLS = [
   {
     name: "pristine_get_fees",
     description:
-      "The vault's current protocol fee parameters (all in basis points unless noted) and the single feeRecipient address every fee is paid to: origination (paid by the borrower at acceptance), servicing (per year, owed by the borrower), repayment (paid by the borrower on top of a repayment), enforcement (paid by a surrendering holder on top of recoveries), staking spread (share of staking rewards), and the claim transfer haircut. Fees NEVER come out of the vault's ETH collateral.",
+      "The vault's current protocol fee parameters (all in basis points) and the single feeRecipient address every fee is paid to. The fee stack is exactly THREE fees: origination 0.5% (netted out of the funding at funding — the lender disburses the full posted principal, the fee is routed to the recipient as the funding passes through the vault, and the borrower receives principal − fee while owing the full principal; it never comes out of collateral and the borrower pays nothing separately), servicing 0.1%/yr (denominated in ETH and drawn out of the borrower's collateral — the one named exception to the collateral invariant), and staking spread 10% (taken only out of staking reward yield). Nothing else: NO repayment fee, NO enforcement fee, NO transfer fee — claims move whole. Each fee's on-chain maximum equals its starting value and the ratchet only turns down.",
     inputSchema: {
       type: "object",
       properties: { vault: { ...ADDR, description: "The vault contract address." } },
@@ -371,18 +374,19 @@ const TOOLS = [
   {
     name: "pristine_propose_offer",
     description:
-      "Propose a loan offer to a vault as a lender. This ONLY records the offer on-chain — no funds move when you propose. Funds move later, if and when the vault's borrower accepts the offer: then your wallet must hold at least `principal` of `token` and have approved the vault to spend it. Loans are perpetual (no maturity); interest accrues at rateBps per year until repaid. Priority among loans is set by acceptance order, not proposal order.",
+      "Post loan terms to a vault as its BORROWER. Terms are always borrower-set — exactly four fields: currency (token), amount (principal), rate (rateBps), lockout years. This ONLY records the offer on-chain — no funds move when you post. Funds move later, if and when a lender funds the offer exactly as posted: the funder must hold at least `principal` of `token` and have approved the vault to spend it; the borrower needs no approval or balance at funding (the origination fee is netted out of the funding itself). Loans are perpetual (no maturity); interest accrues at rateBps per year until repaid. Priority among loans is set by funding order. The funded claim's enforcement unlock time = funding time + lockoutYears.",
     inputSchema: {
       type: "object",
       properties: {
-        vault: { ...ADDR, description: "The vault contract address you want to lend into." },
+        vault: { ...ADDR, description: "The vault contract address whose borrower is posting terms." },
         token: { ...ADDR, description: "The loan currency token address (must be on the vault's allowlist — check pristine_get_vault)." },
         principal: { type: "string", description: "Loan principal as a decimal string in whole-token units, e.g. \"1000\" or \"10.5\". Converted to base units using the token's decimals." },
         rateBps: { type: "integer", minimum: 0, maximum: 10000, description: "Annual interest rate in basis points: 500 = 5% per year, 100 = 1%." },
-        expiry: { type: "integer", minimum: 0, description: "Offer expiry as a unix timestamp in SECONDS. After this time the borrower can no longer accept the offer." },
+        lockoutYears: { type: "integer", minimum: 0, maximum: 100, description: "Enforcement lockout for the funded claim, in whole years (0 is legitimate). The claim cannot be surrendered before funding time + lockoutYears." },
+        expiry: { type: "integer", minimum: 0, description: "Offer expiry as a unix timestamp in SECONDS. After this time the offer can no longer be funded." },
         execute: EXECUTE,
       },
-      required: ["vault", "token", "principal", "rateBps", "expiry"],
+      required: ["vault", "token", "principal", "rateBps", "lockoutYears", "expiry"],
       additionalProperties: false,
     },
     handler: async (a) =>
@@ -393,15 +397,16 @@ const TOOLS = [
             token: requireArg(a, "token", "pristine_propose_offer"),
             principal: requireArg(a, "principal", "pristine_propose_offer"),
             rateBps: requireArg(a, "rateBps", "pristine_propose_offer"),
+            lockoutYears: requireArg(a, "lockoutYears", "pristine_propose_offer"),
             expiry: requireArg(a, "expiry", "pristine_propose_offer"),
           }),
-        "the lender wallet that will fund the offer if the borrower accepts it"
+        "the vault's borrower wallet — proposeOffer reverts for anyone else"
       ),
   },
   {
-    name: "pristine_accept_offer",
+    name: "pristine_fund_offer",
     description:
-      "Accept an open offer, turning it into a loan. BORROWER-ONLY on-chain: only the vault's borrower wallet can call this — any other signer reverts. At acceptance: the lender's principal is pulled and paid to the borrower, the borrower pays the origination fee from their own funds, and a claim NFT (tokenId = loanId + 1) is minted to the LENDER. The loan's priority rank is fixed by this acceptance order. The loan is perpetual — no maturity, no liquidation.",
+      "Fund an open offer, turning it into a loan. ANY wallet may fund — funding takes the borrower's posted terms exactly as they are and cannot change amount, rate or lockout. At funding: the funder's principal is pulled in FULL; the origination fee (0.5%) is netted out of it as it passes through the vault — the fee recipient receives the fee, the borrower receives principal − fee and owes the full principal — and a claim NFT (tokenId = loanId + 1) is minted to the FUNDER. The borrower pays nothing separately and needs no allowance. The loan's priority rank is fixed by this funding order. The claim's enforcement unlock time = funding time + the offer's lockout years. The loan is perpetual — no maturity, no liquidation.",
     inputSchema: {
       type: "object",
       properties: {
@@ -414,19 +419,59 @@ const TOOLS = [
     },
     handler: async (a) =>
       runAction(
-        "pristine_accept_offer",
+        "pristine_fund_offer",
         (c) =>
-          c.buildAcceptOffer(
-            requireArg(a, "vault", "pristine_accept_offer"),
-            requireArg(a, "offerId", "pristine_accept_offer")
+          c.buildFundOffer(
+            requireArg(a, "vault", "pristine_fund_offer"),
+            requireArg(a, "offerId", "pristine_fund_offer")
           ),
-        "the vault's borrower wallet — acceptOffer reverts for anyone else"
+        "the funding wallet — it disburses the principal and receives the claim NFT"
+      ),
+  },
+  {
+    name: "pristine_fund_offer_with_permits",
+    description:
+      "Fund an open offer using EIP-2612 permits for either or both funding legs, so funding stays a single transaction where the loan currency supports permits. The sender must be the funder OR present a valid funderPermit; a permit with value 0 counts as NOT presented and is skipped (that leg then needs a standing allowance), while any presented permit that fails verification reverts the whole funding. Terms, disbursement and claim minting are identical to pristine_fund_offer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        vault: { ...ADDR, description: "The vault contract address." },
+        offerId: { type: "integer", minimum: 0, description: "The offer's numeric id inside the vault (see pristine_list_offers)." },
+        funder: { ...ADDR, description: "The funding wallet: disburses the principal and receives the claim NFT." },
+        funderPermit: {
+          type: "object",
+          description: "Optional EIP-2612 permit signed by the funder for the principal amount. Omit to use the funder's standing allowance instead.",
+          properties: {
+            value: { type: "string", description: "Permit value in base units (integer string)." },
+            deadline: { type: "integer", minimum: 0, description: "Permit deadline as a unix timestamp in SECONDS." },
+            v: { type: "integer", minimum: 0, description: "Signature v." },
+            r: { type: "string", description: "Signature r (0x-prefixed 32-byte hex)." },
+            s: { type: "string", description: "Signature s (0x-prefixed 32-byte hex)." },
+          },
+          required: ["value", "deadline", "v", "r", "s"],
+          additionalProperties: false,
+        },
+        execute: EXECUTE,
+      },
+      required: ["vault", "offerId", "funder"],
+      additionalProperties: false,
+    },
+    handler: async (a) =>
+      runAction(
+        "pristine_fund_offer_with_permits",
+        (c) =>
+          c.buildFundOfferWithPermits(requireArg(a, "vault", "pristine_fund_offer_with_permits"), {
+            offerId: requireArg(a, "offerId", "pristine_fund_offer_with_permits"),
+            funder: requireArg(a, "funder", "pristine_fund_offer_with_permits"),
+            ...(a.funderPermit !== undefined ? { funderPermit: a.funderPermit } : {}),
+          }),
+        "the funder wallet, or a relayer carrying a valid funder permit"
       ),
   },
   {
     name: "pristine_repay_direct",
     description:
-      "Repay part or all of a loan directly, in the loan's currency. BORROWER-ONLY on-chain: only the vault's borrower wallet can call this. The payment goes to the claim's CURRENT HOLDER (not necessarily the original lender — check pristine_get_loan / pristine_get_claim). The borrower also pays the repayment fee ON TOP of the repaid amount, plus any accrued servicing owed, from their own token balance — so the borrower wallet needs debtAmount + fee + servicing approved and available. Payment applies interest first, then principal.",
+      "Repay part or all of a loan directly, in the loan's currency. BORROWER-ONLY on-chain: only the vault's borrower wallet can call this. The payment goes to the claim's CURRENT HOLDER (not necessarily the original funder — check pristine_get_loan / pristine_get_claim). There is NO repayment fee: the payment arrives whole, so the borrower wallet needs exactly debtAmount of the loan currency approved and available. Accrued servicing is NOT part of this payment — it is ETH drawn from the vault's collateral to the fee recipient at settlement touches. Payment applies interest first, then principal.",
     inputSchema: {
       type: "object",
       properties: {
@@ -453,7 +498,7 @@ const TOOLS = [
   {
     name: "pristine_transfer_claim",
     description:
-      "Transfer a claim NFT to a new holder. WARNING — a transfer is NOT free: the transfer fee (see pristine_get_fees, default 0.5%) is shaved off the claim's outstanding balance inside the transfer, and the shaved slice is minted to the fee recipient as their own claim at the SAME priority rank. Total claims against the vault are unchanged and the borrower's obligation does not drop; repeated transfers compound the haircut. After transfer, ALL future payments for this loan go to the NEW holder. Only the current holder (the `from` wallet) can sign this transfer.",
+      "Transfer a claim NFT to a new holder. Transfers are FREE and move the claim whole: no fee is taken inside the transfer, the claim's outstanding balance and priority rank arrive unchanged, and no new claim is minted. Total claims against the vault are unchanged and the borrower's obligation does not drop. After transfer, ALL future payments for this loan go to the NEW holder. Only the current holder (the `from` wallet) can sign this transfer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -481,7 +526,7 @@ const TOOLS = [
   {
     name: "pristine_surrender",
     description:
-      "Enforce a claim by SURRENDER: this safe-transfers the claim NFT TO the vault contract itself, and the transfer triggers the enforcement waterfall in the same transaction. There is no separate 'call/enforce' function — presenting the instrument IS the enforcement. HARD RULE: surrender only works AFTER the vault's enforcement lockout ends (check lockoutEnd via pristine_get_vault); before that, the vault REFUSES receipt of claim NFTs and the transaction reverts. Waterfall order: claims senior to yours are paid in full first (in priority order), then your own claim up to `amount`; claims junior to yours are untouched. You pay the enforcement fee ON TOP of recoveries, from your own funds, in the currencies of the claims senior to you (hold and approve those tokens). Surrender is redemption, NOT a holder-to-holder transfer, so the transfer haircut does NOT apply. Only the claim's current holder can surrender it.",
+      "Enforce a claim by SURRENDER: this safe-transfers the claim NFT TO the vault contract itself, and the transfer triggers the enforcement waterfall in the same transaction. There is no separate 'call/enforce' function — presenting the instrument IS the enforcement. HARD RULE: surrender only works AFTER THIS CLAIM's own lockout ends (check the loan's unlockTime via pristine_get_loan — lockouts are per loan, set by the lockout years on the borrower's posted terms); before that, the vault REFUSES receipt of the claim NFT and the transaction reverts. Waterfall order: claims senior to yours are paid in full first (in priority order), then your own claim up to `amount`; claims junior to yours are untouched. There is NO enforcement fee and nothing is paid on top. ZERO-RECOVERY GATE: if the collateral would cover only the seniors (or less), so you would recover zero, the vault refuses the surrender outright (SurrenderRecoversNothing) — your claim stays with you and nothing settles. Only the claim's current holder can surrender it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -505,13 +550,13 @@ const TOOLS = [
             ...(a.amount !== undefined ? { amountDecimal: a.amount } : {}),
             ...(a.maxEthInWei !== undefined ? { maxEthInWei: a.maxEthInWei } : {}),
           }),
-        "the claim's current holder (the `from` wallet) — and only after the vault's lockout has ended"
+        "the claim's current holder (the `from` wallet) — and only after this claim's own lockout has ended"
       ),
   },
   {
     name: "pristine_get_profile",
     description:
-      "Borrower profile for a wallet address: the ON-CHAIN reputation counters (loansTaken, loansFullyRepaid, loansShorted, totalRepaid, totalShortfall) aggregated across the borrower's vaults, plus the OFF-CHAIN socials block — optional social links the borrower attached (e.g. Instagram, with status \"claimed\" or \"verified\" and its IG user id once known). Reputation is public and on-chain; socials are opt-in and removable at any time. Note: the deployed Sepolia vaults predate the reputation counters, so for existing borrowers reputationAvailable reads false until the next deployment.",
+      "Borrower profile for a wallet address: the ON-CHAIN reputation counters (loansTaken, loansFullyRepaid, loansShorted, totalRepaid, totalShortfall) aggregated across the borrower's vaults, plus the OFF-CHAIN socials block — optional social links the borrower attached (e.g. Instagram, with status \"claimed\" or \"verified\" and its IG user id once known). Reputation is public and on-chain; socials are opt-in and removable at any time.",
     inputSchema: {
       type: "object",
       properties: { address: { ...ADDR, description: "The wallet address whose profile to read." } },
@@ -582,33 +627,42 @@ const TOOLS = [
 // Server wiring
 // ---------------------------------------------------------------------------
 
-const server = new Server(
-  { name: "pristine-mcp", version: "0.1.0" },
-  { capabilities: { tools: {} } }
-);
+export function createServer() {
+  const server = new Server(
+    { name: "pristine-mcp", version: "0.1.0" },
+    { capabilities: { tools: {} } }
+  );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
-}));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+  }));
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args = {} } = request.params;
-  const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) {
-    return fail(`Unknown tool "${name}". Fix: call tools/list to see the available Pristine tools.`);
-  }
-  currentArgs = args || {};
-  try {
-    return await tool.handler(currentArgs);
-  } catch (err) {
-    return failFrom(err, `${name} failed`);
-  } finally {
-    currentArgs = {};
-  }
-});
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const { name, arguments: args = {} } = request.params;
+    const tool = TOOLS.find((t) => t.name === name);
+    if (!tool) {
+      return fail(`Unknown tool "${name}". Fix: call tools/list to see the available Pristine tools.`);
+    }
+    currentArgs = args || {};
+    try {
+      return await tool.handler(currentArgs);
+    } catch (err) {
+      return failFrom(err, `${name} failed`);
+    } finally {
+      currentArgs = {};
+    }
+  });
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
-console.error(
-  `pristine-mcp ready (rpc=${RPC_URL}, factory=${FACTORY_ADDRESS}, demoMode=${DEMO_MODE ? "ON" : "off"})`
-);
+  return server;
+}
+
+// Stdio bootstrap — only when this file is run directly. The hosted
+// streamable-HTTP entry (src/http.js) imports createServer() instead.
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const transport = new StdioServerTransport();
+  await createServer().connect(transport);
+  console.error(
+    `pristine-mcp ready (rpc=${RPC_URL}, factory=${FACTORY_ADDRESS}, demoMode=${DEMO_MODE ? "ON" : "off"})`
+  );
+}
