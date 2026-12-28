@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pristine Cash — It's your money.</title>
-<meta name="description" content="Perpetual credit against your ETH. No price-triggered liquidations. The only sale is the one you agreed to, on the date you set.">
+<title data-i18n="meta.index.title">Pristine Cash — It's your money.</title>
+<meta name="description" data-i18n-content="meta.index.desc.cash" content="Perpetual credit against your ETH. No price-triggered liquidations. The only sale is the one you agreed to, on the date you set.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
 </head>
 <body>
 
@@ -14,12 +15,14 @@
   <div class="topbar-inner">
     <a class="wordmark" href="index.html">Pristine <span>Cash</span></a>
     <nav>
-      <a href="#how">How it works</a>
-      <a href="#fees">Fees</a>
-      <a href="#proof">Proof</a>
-      <a href="#testnet">Testnet</a>
-      <a href="docs.html">Developers</a>
+      <a href="#how" data-i18n="nav.how">How it works</a>
+      <a href="#fees" data-i18n="nav.fees">Fees</a>
+      <a href="#proof" data-i18n="nav.proof">Proof</a>
+      <a href="#testnet" data-i18n="nav.testnet">Testnet</a>
+      <a href="loans.html" data-i18n="nav.loans">Loans</a>
+      <a href="docs.html" data-i18n="nav.dev">Developers</a>
     </nav>
+    <select id="langSwitch" class="lang-switch" aria-label="Language"></select>
   </div>
 </header>
 
@@ -27,150 +30,167 @@
 
   <div class="hero">
     <h1>Pristine Cash</h1>
-    <p class="tagline">It's your money.</p>
-    <p class="hero-line">Perpetual credit against your ETH. No price-triggered liquidations. The only sale is the one you agreed to, on the date you set.</p>
+    <p class="tagline" data-i18n="hero.tagline">It's your money.</p>
+    <p class="hero-line" data-i18n="hero.line.cash">Your ETH, your terms, your timeline. Collateral is never sold because a price moved — enforcement waits for the date you set.</p>
     <div class="hero-links">
-      <a class="btn btn-primary" href="#proof">Read the proof</a>
-      <a class="btn" href="docs.html">Developers</a>
+      <a class="btn btn-primary" href="#proof" data-i18n="hero.readproof">Read the proof</a>
+      <a class="btn" href="docs.html" data-i18n="nav.dev">Developers</a>
     </div>
   </div>
 
-  <section aria-label="What it is">
+  <section data-i18n-aria="aria.what" aria-label="What it is">
     <div class="blocks">
       <div>
-        <h3>Your ETH stays yours</h3>
-        <p>Collateral is never sold because a price moved. There is no price-triggered liquidation engine.</p>
+        <h3 data-i18n="block.stays.h">Your ETH stays yours</h3>
+        <p data-i18n="block.stays.p">Collateral is never sold because a price moved. There is no price-triggered liquidation engine.</p>
       </div>
       <div>
-        <h3>Loans are perpetual</h3>
-        <p>One date, set by you: the lockout. Nothing can be called before it. No margin call. Repay when you choose.</p>
+        <h3 data-i18n="block.perp.h">Loans are perpetual</h3>
+        <p data-i18n="block.perp.p">One date, set by you: the lockout. Nothing can be called before it. No margin call. Repay when you choose.</p>
       </div>
       <div>
-        <h3>Enforcement is a surrender</h3>
-        <p>After a five-year lockout, a lender may present their claim. Seniors are paid first. Nothing happens before then.</p>
+        <h3 data-i18n="block.enforce.h">Enforcement is the lender's call</h3>
+        <p data-i18n="block.enforce.p">After the lockout period, the lender can call the loan by selling the collateral, but is not obligated to. Seniors are paid first. Nothing happens before then.</p>
       </div>
       <div>
-        <h3>Put a name to it</h3>
-        <p>Borrowers can optionally link their Instagram to their profile, so their identity stands behind their repayment record. Once linked, they can sign in with Instagram — the wallet still signs anything that moves money.</p>
+        <h3 data-i18n="block.name.h">Put a name to it</h3>
+        <p data-i18n="block.name.p">Borrowers can optionally link their Instagram to their profile, so their identity stands behind their repayment record. Once linked, they can sign in with Instagram — the wallet still signs anything that moves money.</p>
       </div>
     </div>
   </section>
 
   <section id="how">
-    <h2>How it works</h2>
+    <h2 data-i18n="how.h">How it works</h2>
     <ol class="steps">
       <li>
-        <span class="step-num">01</span>
+        <span class="step-num">1</span>
         <div>
-          <h3>Deposit ETH</h3>
-          <p>A borrower opens a vault and deposits ETH as collateral.</p>
+          <h3 data-i18n="step1.h">Deposit ETH</h3>
+          <p data-i18n="step1.p">Open a vault. Your ETH is staked automatically.</p>
         </div>
       </li>
       <li>
-        <span class="step-num">02</span>
+        <span class="step-num">2</span>
         <div>
-          <h3>Accept an offer</h3>
-          <p>Lenders post offers in USDC, WBTC or wrapped SOL. The borrower accepts the ones they want. No loan-to-value cap.</p>
+          <h3 data-i18n="step2.h">Post terms, get funded</h3>
+          <p data-i18n="step2.p.cash">You set the terms: currency (USDC, EURC, WBTC or wrapped SOL), amount, rate, lockout. Lenders fund them as posted, or pass.</p>
         </div>
       </li>
       <li>
-        <span class="step-num">03</span>
+        <span class="step-num">3</span>
         <div>
-          <h3>Hold the claim</h3>
-          <p>Every loan mints a claim NFT to the lender. Payments go to whoever holds it. Transfers shave 0.5% to the protocol.</p>
+          <h3 data-i18n="step3.h">Lenders hold the claim</h3>
+          <p data-i18n="step3.p">Funding mints the NFT to the lender. Payments follow the holder. It transfers whole, free.</p>
         </div>
       </li>
       <li>
-        <span class="step-num">04</span>
+        <span class="step-num">4</span>
         <div>
-          <h3>Surrender to enforce</h3>
-          <p>After the lockout, a holder may surrender a claim to the vault. Collateral settles senior claims first.</p>
+          <h3 data-i18n="step4.h">Repay any time</h3>
+          <p data-i18n="step4.p">Repay the loan any time — in kind, or by selling collateral on Uniswap.</p>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">5</span>
+        <div>
+          <h3 data-i18n="step5.h">Enforcement is the lender's call</h3>
+          <p data-i18n="step5.p">After the lockout, the lender may call the loan by selling the collateral on Uniswap — or let it ride. Proceeds are applied to loans in order — first in time, first paid.</p>
         </div>
       </li>
     </ol>
   </section>
 
   <section id="fees">
-    <h2>Fees</h2>
-    <p class="muted">Half a percent to open, a tenth a year, half a percent when a claim changes hands, ten percent of the staking yield. Nothing else.</p>
+    <h2 data-i18n="fees.h">Fees</h2>
+    <p data-i18n="fees.intro">We don't manage anything — everything is automated by smart contract. The one ability we keep is to lower the fees. They can never go up.</p>
+    <p class="muted" data-i18n="fees.summary">Half a percent to open, a tenth a year, ten percent of the staking yield. Nothing else.</p>
     <table>
       <thead>
-        <tr><th scope="col">Fee</th><th scope="col">Rate</th></tr>
+        <tr><th scope="col" data-i18n="fees.col.fee">Fee</th><th scope="col" data-i18n="fees.col.rate">Rate</th></tr>
       </thead>
       <tbody>
-        <tr><td>Origination</td><td class="value">0.5%</td></tr>
-        <tr><td>Servicing</td><td class="value">0.1% per year</td></tr>
-        <tr><td>Claim transfer</td><td class="value">0.5%</td></tr>
-        <tr><td>Staking yield</td><td class="value">10%</td></tr>
+        <tr><td data-i18n="fees.origination">Origination</td><td class="value">0.5%</td></tr>
+        <tr><td data-i18n="fees.servicing">Servicing</td><td class="value" data-i18n="fees.rate.servicing">0.1% per year</td></tr>
+        <tr><td data-i18n="fees.staking">Staking yield</td><td class="value">10%</td></tr>
       </tbody>
     </table>
-    <p class="table-note">These are maximums, set in the contract. <strong>Fees can only go down.</strong></p>
-    <p class="table-note">One fee comes out of the collateral: servicing, a tenth a year, taken in ETH. Every other fee is paid on top — your collateral is otherwise untouched.</p>
+    <p class="table-note" data-i18n-html="fees.max.cash">These are maximums, set in the contract. <strong>Fees can only go down.</strong></p>
+    <p class="table-note" data-i18n="fees.netting.cash">Origination comes out of the funding — half a percent, taken as the loan funds. Only servicing comes out of the collateral: a tenth a year, in ETH.</p>
   </section>
 
   <section id="proof">
-    <h2>Proof, not promises</h2>
+    <h2 data-i18n="proof.h">Proof, not promises</h2>
     <div class="proof-item">
-      <h3>Formally verified</h3>
-      <p>5 of 9 core properties proven for all inputs with Halmos. The other 4 hit solver timeouts — stated plainly, covered by fuzz and invariant testing instead. A timeout is not a proof and we don't call it one.</p>
+      <h3 data-i18n="proof1.h">Formally verified</h3>
+      <p data-i18n="proof1.p">5 of 9 core properties proven for all inputs with Halmos. The other 4 hit solver timeouts — stated plainly, covered by fuzz and invariant testing instead. A timeout is not a proof and we don't call it one.</p>
     </div>
     <div class="proof-item">
-      <h3>Fork-tested</h3>
-      <p>The Uniswap adapter was tested against live mainnet contracts. When a simulated 3,000 ETH dump moved the price 342%, the adapter refused to execute.</p>
+      <h3 data-i18n="proof2.h">Fork-tested</h3>
+      <p data-i18n="proof2.p">The Uniswap adapter was tested against live mainnet contracts. When a simulated 3,000 ETH dump moved the price 342%, the adapter refused to execute.</p>
     </div>
     <div class="proof-item">
-      <h3>Verifiable on-chain</h3>
-      <p>Every mechanic runs in public contracts. Replay any transaction and check the math yourself.</p>
+      <h3 data-i18n="proof3.h">Verifiable on-chain</h3>
+      <p data-i18n="proof3.p">Every mechanic runs in public contracts. Replay any transaction and check the math yourself.</p>
     </div>
-    <p class="closing">"The code is the enforceability opinion." No external audit. No outside counsel. The receipts are public.</p>
+    <p class="closing" data-i18n="proof.closing">"The code is the enforceability opinion." No external audit. No outside counsel. The receipts are public.</p>
   </section>
 
   <section id="testnet">
-    <span class="badge">Testnet</span>
-    <h2>Live on Sepolia testnet</h2>
-    <p class="muted">Test tokens only. No real funds.</p>
-    <p class="muted">This deployment predates the locked fee policy above — on-chain it still runs the old fee generation: servicing reads 0.25%, and it still carries repayment and enforcement fees the locked policy has since cut entirely, under the old, looser maximums. The locked policy governs the current contracts and every future deployment.</p>
+    <span class="badge" data-i18n="testnet.badge">Testnet</span>
+    <h2 data-i18n="testnet.h">Live on Sepolia testnet</h2>
+    <p class="muted" data-i18n="testnet.sub">Test tokens only. No real funds.</p>
     <table>
       <thead>
-        <tr><th scope="col">Contract</th><th scope="col">Address</th></tr>
+        <tr><th scope="col" data-i18n="testnet.col.contract">Contract</th><th scope="col" data-i18n="testnet.col.address">Address</th></tr>
       </thead>
       <tbody>
         <tr>
-          <td>Factory</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F">0x671BC0b7633FE025Dc5D2045D78A14fA15fE1f8F</a></td>
+          <td data-i18n="testnet.factory">Factory</td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0xfd2C29eB1B9306Ebabb40dfF206b639C3802c6AE">0xfd2C29eB1B9306Ebabb40dfF206b639C3802c6AE</a></td>
         </tr>
         <tr>
-          <td>Demo vault</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0">0xF2CC03b2DeCceF549F57615226da1AB91e2A66F0</a></td>
+          <td data-i18n="testnet.demovault">Demo vault</td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x691181c7b7f3409f739fa705c2764ee2e5156077">0x691181c7b7f3409f739fa705c2764ee2e5156077</a></td>
         </tr>
         <tr>
-          <td>Mock swap adapter</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x98CDBfE3DE669289482d0a4a3cd5c1260D382f07">0x98CDBfE3DE669289482d0a4a3cd5c1260D382f07</a></td>
+          <td data-i18n="testnet.adapter">Mock swap adapter</td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x9f3888A85f722e375b067D71aBeeE6f7d702C4Ac">0x9f3888A85f722e375b067D71aBeeE6f7d702C4Ac</a></td>
         </tr>
         <tr>
           <td>tUSDC</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E">0xb4fE42EA23aeE427219AB7341139950E8BcDCE3E</a></td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x4Cfd6E28a609Bc72502Aa723bE37c60a743ab074">0x4Cfd6E28a609Bc72502Aa723bE37c60a743ab074</a></td>
+        </tr>
+        <tr>
+          <td>tEURC</td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x1B71EaAA73851612491b61855B5AcC485a006e5a">0x1B71EaAA73851612491b61855B5AcC485a006e5a</a></td>
         </tr>
         <tr>
           <td>tWBTC</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0xA3169fa0723817EF8456eD5C75df54637dF29546">0xA3169fa0723817EF8456eD5C75df54637dF29546</a></td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x2962daBC99369C2471e673fa59b7ca84858CD7dC">0x2962daBC99369C2471e673fa59b7ca84858CD7dC</a></td>
         </tr>
         <tr>
           <td>tWSOL</td>
-          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x32f0DFc2d8Ce0428d94cF40D833e67EC849d97F1">0x32f0DFc2d8Ce0428d94cF40D833e67EC849d97F1</a></td>
+          <td class="addr-cell"><a class="addr" href="https://sepolia.etherscan.io/address/0x60653949a4a8Dd2678B3b0FDA9a8Ecdad84Fa1aF">0x60653949a4a8Dd2678B3b0FDA9a8Ecdad84Fa1aF</a></td>
         </tr>
       </tbody>
     </table>
+  </section>
+
+  <section id="connect">
+    <p class="muted" data-i18n="connect.keylabel">Public read API key</p>
+<pre><code>pristine_read_be5fb489d8c824a74c686e1b614fe2c6179046735156d7ea</code></pre>
+    <p><a class="btn btn-primary" href="docs.html#agents" data-i18n="connect.btn">Agents connect</a></p>
   </section>
 
 </main>
 
 <footer>
   <div class="wrap footer-inner">
-    <span>Pristine Cash — Sepolia testnet.</span>
-    <a href="docs.html">Developers</a>
-    <a href="terms.html">Terms</a>
-    <a href="https://github.com/jamesthompson1111/native-eth-collateral">Code</a>
+    <span data-i18n="foot.left.cash">Pristine Cash — Sepolia testnet.</span>
+    <a href="loans.html" data-i18n="nav.loans">Loans</a>
+    <a href="docs.html" data-i18n="nav.dev">Developers</a>
+    <a href="terms.html" data-i18n="foot.terms">Terms</a>
+    <a href="https://github.com/jamesthompson1111/native-eth-collateral" data-i18n="foot.code">Code</a>
   </div>
 </footer>
 
